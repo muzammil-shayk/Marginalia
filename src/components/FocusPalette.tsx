@@ -28,7 +28,6 @@ export interface PaletteTool {
 }
 
 interface FocusPaletteProps {
-  isDark: boolean;
   /** As saved in settings (validated here). */
   spot: unknown;
   onSpotChange: (spot: PaletteSpot) => void;
@@ -36,7 +35,7 @@ interface FocusPaletteProps {
   groups: PaletteTool[][];
 }
 
-export const FocusPalette: React.FC<FocusPaletteProps> = ({ isDark, spot: rawSpot, onSpotChange, groups }) => {
+export const FocusPalette: React.FC<FocusPaletteProps> = ({ spot: rawSpot, onSpotChange, groups }) => {
   const spot = spotOf(rawSpot);
   const reduce = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
@@ -90,7 +89,7 @@ export const FocusPalette: React.FC<FocusPaletteProps> = ({ isDark, spot: rawSpo
       }
     : spotBox(spot, size.w, size.h, view.w, view.h);
 
-  const glyph = isDark ? 'text-stone-300 hover:text-paper hover:bg-white/10' : 'text-muted hover:text-ink hover:bg-black/5';
+  const glyph = 'text-stone-300 hover:text-paper hover:bg-white/10';
 
   return (
     <div
@@ -121,9 +120,9 @@ export const FocusPalette: React.FC<FocusPaletteProps> = ({ isDark, spot: rawSpo
         translate: shown || reduce ? '0 0' : `${spot.side === 'left' ? -8 : 8}px 0`,
         transition: drag ? 'none' : reduce ? 'opacity 120ms linear' : 'opacity 180ms var(--ease-out), translate 180ms var(--ease-out), left 240ms var(--ease-out), top 240ms var(--ease-out)'
       }}
-      className={`focus-palette fixed z-40 flex flex-col items-center gap-0.5 p-1.5 rounded-2xl border shadow-lg ${
+      className={`focus-palette on-room fixed z-40 flex flex-col items-center gap-0.5 p-1.5 rounded-2xl border shadow-lg ${
         shown ? '' : 'pointer-events-none'
-      } ${isDark ? 'bg-night-3 border-stone-700' : 'bg-paper-0 border-stone-200'}`}
+      } bg-night-3 border-stone-700`}
     >
       <button
         type="button"
@@ -157,7 +156,7 @@ export const FocusPalette: React.FC<FocusPaletteProps> = ({ isDark, spot: rawSpo
       </button>
       {groups.map((group, gi) => (
         <React.Fragment key={gi}>
-          {gi > 0 && <span aria-hidden className={`w-6 h-px my-1 ${isDark ? 'bg-stone-700' : 'bg-stone-200'}`} />}
+          {gi > 0 && <span aria-hidden className="w-6 h-px my-1 bg-stone-700" />}
           {group.map(({ id, label, icon: Icon, active, color, hotkey, disabled, onClick }) => (
             <HoverTooltip key={id} label={withShortcut(label, hotkey)}>
               <button
@@ -177,7 +176,7 @@ export const FocusPalette: React.FC<FocusPaletteProps> = ({ isDark, spot: rawSpo
                 {color && (
                   <span
                     aria-hidden
-                    className={`absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full ${isDark ? 'ring-1 ring-stone-400' : 'ring-1 ring-black/10'}`}
+                    className="absolute bottom-1 right-1 w-1.5 h-1.5 rounded-full ring-1 ring-stone-400"
                     style={{ backgroundColor: color }}
                   />
                 )}

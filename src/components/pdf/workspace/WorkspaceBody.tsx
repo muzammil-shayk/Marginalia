@@ -33,6 +33,7 @@ export interface PageTools {
 export interface WorkspaceBodyProps {
   settings: UserSettings;
   isDark: boolean;
+  focusMode: boolean;
   styles: Pick<PdfToolStyles, 'activeColor' | 'activeThemeIds' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize'>;
   pageTools: Pick<PageTools, 'tool' | 'toolStrokeStyles' | 'toolWeights'>;
   marks: Pick<WorkspaceMarks, 'shown'>;
@@ -47,7 +48,7 @@ export interface WorkspaceBodyProps {
   collapse: PdfCollapse;
 }
 
-export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, styles, pageTools, marks, mutations, geometry, selection, view, status, nav, extras, pageEdits, collapse }) => {
+export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, focusMode, styles, pageTools, marks, mutations, geometry, selection, view, status, nav, extras, pageEdits, collapse }) => {
   const { activeColor, activeThemeIds, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize } = styles;
   const { tool, toolStrokeStyles, toolWeights } = pageTools;
   const { shown: annotations } = marks;
@@ -72,12 +73,12 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
           }}
         >
           {loadError ? (
-            <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-6">
+            <div className="on-room h-full flex flex-col items-center justify-center gap-3 text-center px-6">
               <FileWarning className="w-8 h-8 text-gold" />
               <p className="text-[13px] text-stone-600 dark:text-stone-400 max-w-sm">{loadError}</p>
             </div>
           ) : !pdf ? (
-            <div className="h-full flex flex-col items-center justify-center gap-3">
+            <div className="on-room h-full flex flex-col items-center justify-center gap-3">
               <Loader2 className="w-6 h-6 animate-spin text-gold" />
               <p className="text-[12px] text-muted">Opening document…</p>
             </div>
@@ -216,9 +217,9 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
           // Docked beside the pages on a wide window; an overlay once the window is too narrow
           // to give it a column. It used to be `hidden md:flex`, which left both toggles in the
           // header doing visibly nothing on a small window.
-          className={`flex-col min-h-0 border-l z-30 max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-sm max-md:shadow-2xl md:w-80 md:shrink-0 ${
+          className={`on-room flex-col min-h-0 border-l z-30 max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-sm max-md:shadow-2xl md:w-80 md:shrink-0 ${
             isPanelOpen ? 'flex' : 'hidden'
-          } ${isDark ? 'bg-night-1 border-stone-800' : 'bg-white border-stone-200'}`}
+          } ${isDark || focusMode ? 'bg-night-1 border-stone-800' : 'bg-white border-stone-200'}`}
         >
           <div
             className="min-h-0 flex-1 flex flex-col motion-safe:animate-[panel-in_200ms_var(--ease-out)]"
@@ -226,7 +227,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
             <NotesList
               annotations={annotations}
               settings={settings}
-              isDark={isDark}
+              isDark={isDark || focusMode}
               hoveredId={hoveredId}
               onHover={setHoveredId}
               onSelect={(a) => {

@@ -3,7 +3,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { documentThumbnail } from '../../utils/documentThumbnail';
+import { BLANK_PAGE, documentThumbnail } from '../../utils/documentThumbnail';
 import { fetchDocumentText, type StoredDocumentMeta } from '../../utils/documentStorage';
 
 export const formatBytes = (bytes: number) =>
@@ -49,7 +49,7 @@ export const DocumentCover: React.FC<{ doc: StoredDocumentMeta; className?: stri
     setSrc(null);
     setParas(null);
     void documentThumbnail(doc).then((dataUrl) => {
-      if (cancelled) return;
+      if (cancelled || dataUrl === BLANK_PAGE) return;
       setSrc(dataUrl);
       if (!dataUrl) void openingParagraphs(doc).then((p) => !cancelled && setParas(p));
     });

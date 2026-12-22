@@ -77,10 +77,10 @@ export const focus: Scene = {
         ))}
       </div>
       <Key k="F" />
-      <span className="hc-exit">
+      <span className="hc-exit on-room">
         <Minimize2 />
       </span>
-      <div className="hc-palette">
+      <div className="hc-palette on-room">
         <Grip weight="bold" />
         {TOOLS.map((id) => (
           <span key={id} className="hc-tool" data-pick={id}>

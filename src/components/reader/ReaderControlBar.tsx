@@ -124,7 +124,7 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, on
             <ToolButton key={id} id={id} label={label} hint={`Select text to ${id === 'terminology' ? 'mark it as terminology' : `${label.toLowerCase()} it`}`} icon={icon} active={tool === id} acts={acts} onTap={() => handleToolTap(id)} />
           ))}
           <span aria-hidden className="r-sep" />
-          <ThemeButton themes={settings.activeThemes} activeIds={activeThemeIds} store={themeStore} isDark={isDark} onPick={(id) => setActiveThemeId(id)} />
+          <ThemeButton themes={settings.activeThemes} activeIds={activeThemeIds} store={themeStore} isDark={isDark || focusMode} onPick={(id) => setActiveThemeId(id)} />
           <span aria-hidden className="r-sep" />
           <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={undo} redo={redo} />
           <span className="r-gap" />
@@ -150,7 +150,7 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, on
           open={poetryOpen}
           prefs={poetry}
           analysis={poem}
-          isDark={isDark}
+          isDark={isDark || focusMode}
           onChange={setPoetry}
           onClose={() => setPoetryOpen(false)}
           onAddProsodyThemes={themeStore && missingProsody.length ? addProsodyThemes : undefined}
@@ -168,7 +168,7 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, on
         )}
       </div>
       </FocusChrome>
-      {focusMode && onToggleFocus && <FocusExit onExit={onToggleFocus} isDark={isDark} />}
+      {focusMode && onToggleFocus && <FocusExit onExit={onToggleFocus} />}
   </>
   );
 };

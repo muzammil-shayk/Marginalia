@@ -69,7 +69,7 @@ export const HoverTooltip: React.FC<{
             ref={tipRef}
             role="tooltip"
             style={{ left: at?.left ?? 0, top: at?.top ?? 0, visibility: at ? 'visible' : 'hidden' }}
-            className={`pointer-events-none fixed z-[70] max-w-[calc(100vw-16px)] whitespace-nowrap rounded-md bg-stone-900 font-medium text-white shadow-lg dark:bg-white dark:text-stone-900 ${
+            className={`${ref.current?.closest('.on-room') ? 'on-room ' : ''}pointer-events-none fixed z-[70] max-w-[calc(100vw-16px)] whitespace-nowrap rounded-md bg-stone-900 font-medium text-white shadow-lg dark:bg-white dark:text-stone-900 ${
               side ? 'px-2 py-1 text-[12.5px]' : 'px-1.5 py-0.5 text-[10px]'
             }`}
           >

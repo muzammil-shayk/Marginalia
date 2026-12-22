@@ -76,7 +76,7 @@ export const WorkspacePopovers: React.FC<WorkspacePopoversProps> = ({ documentTi
       )}
 
       {/* The page number, beside the scrollbar, while the reader is scrolling. */}
-      <ScrollPageIndicator containerRef={scrollRef} page={currentPage} pageCount={pageCount} isDark={isDark} />
+      <ScrollPageIndicator containerRef={scrollRef} page={currentPage} pageCount={pageCount} />
 
       {/* Properties for whatever is selected: colour, thickness, comment, delete. */}
       {selectedMark && markRect && !editing && (

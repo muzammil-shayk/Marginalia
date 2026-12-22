@@ -91,7 +91,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, docum
                 </button>
               </HoverTooltip>
             )}
-            <OcrDocumentMenu docId={docId} isDark={isDark} open={scansOpen} setOpen={setScansOpen} />
+            <OcrDocumentMenu docId={docId} isDark={isDark || focusMode} open={scansOpen} setOpen={setScansOpen} />
           </>
         }
         menu={(close) => (
@@ -179,7 +179,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, docum
         onGoToPage={goToPage}
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
-        isDark={isDark}
+        isDark={isDark || focusMode}
       />
       {find.open && (
         <div className="r-find">
@@ -187,10 +187,9 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, docum
         </div>
       )}
       </FocusChrome>
-      {focusMode && onToggleFocus && <FocusExit onExit={onToggleFocus} isDark={isDark} />}
+      {focusMode && onToggleFocus && <FocusExit onExit={onToggleFocus} />}
       {focusMode && (
         <FocusPalette
-          isDark={isDark}
           spot={settings.focusPalette}
           onSpotChange={(spot) => onFocusPaletteChange?.(spot)}
           groups={[

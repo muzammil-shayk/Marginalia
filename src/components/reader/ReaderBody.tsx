@@ -56,6 +56,7 @@ const SheetTabs: React.FC<Pick<PaperTabsProps, 'look' | 'lit' | 'onOpen'> & { ma
 export interface ReaderBodyProps {
   settings: UserSettings;
   isDark: boolean;
+  focusMode: boolean;
   reduceMotion: boolean | null;
   annotations: PlainTextAnnotations;
   page: { titleBlock: React.JSX.Element; paragraphNodes: React.JSX.Element[] };
@@ -71,8 +72,9 @@ export interface ReaderBodyProps {
   extras: Pick<ReaderExtras, 'archive' | 'boardItems' | 'exportEntries' | 'exportable' | 'runExport'>;
 }
 
-export const ReaderBody: React.FC<ReaderBodyProps> = ({ settings, isDark, reduceMotion, annotations, page, doc, poetryView, panels, selection, refs, markViews, marking, markUi, layout, extras }) => {
+export const ReaderBody: React.FC<ReaderBodyProps> = ({ settings, isDark, focusMode, reduceMotion, annotations, page, doc, poetryView, panels, selection, refs, markViews, marking, markUi, layout, extras }) => {
   const { displayTitle } = doc;
+  const panelDark = isDark || focusMode;
   const { poetry } = poetryView;
   const { activeControlTab, handleSwitchTab, isPanelOpen, setIsPanelOpen, selectedThemeFilter, setSelectedThemeFilter, slideDirection } = panels;
   const { hoveredId, setHoveredId, setSelectionAnchor } = selection;
@@ -295,11 +297,11 @@ export const ReaderBody: React.FC<ReaderBodyProps> = ({ settings, isDark, reduce
             beside the text on a wide window (sticky under the header), an overlay on a narrow one. */}
         <aside
           aria-label="Marks"
-          className={`flex-col min-h-0 border-l z-50 max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-sm max-md:shadow-2xl md:sticky md:top-[92px] md:self-start md:h-[calc(100dvh-92px)] md:w-80 md:shrink-0 ${
+          className={`on-room flex-col min-h-0 border-l z-50 max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-sm max-md:shadow-2xl md:sticky md:top-[92px] md:self-start md:h-[calc(100dvh-92px)] md:w-80 md:shrink-0 ${
             isPanelOpen ? 'flex motion-safe:animate-[panel-in_200ms_var(--ease-out)]' : 'hidden'
-          } ${isDark ? 'bg-night-1 border-stone-800' : 'bg-white border-stone-200'}`}
+          } ${panelDark ? 'bg-night-1 border-stone-800' : 'bg-white border-stone-200'}`}
         >
-          <div className={`shrink-0 flex items-center justify-between px-3 py-2 border-b ${isDark ? 'border-stone-800' : 'border-stone-100'}`}>
+          <div className={`shrink-0 flex items-center justify-between px-3 py-2 border-b ${panelDark ? 'border-stone-800' : 'border-stone-100'}`}>
             <h2 className="title-hand text-[24px] text-stone-900 dark:text-paper">
               {plural(views.length, 'mark')}
             </h2>
@@ -310,7 +312,7 @@ export const ReaderBody: React.FC<ReaderBodyProps> = ({ settings, isDark, reduce
           <NotesList
             annotations={views}
             settings={settings}
-            isDark={isDark}
+            isDark={panelDark}
             hoveredId={hoveredId}
             onHover={setHoveredId}
             onSelect={(a) => {

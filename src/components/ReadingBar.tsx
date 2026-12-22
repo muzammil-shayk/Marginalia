@@ -15,7 +15,7 @@ import { TOOL_HOTKEYS, themeShortcut, withShortcut } from './pdf/workspaceKeys';
 import { useDismiss } from './pdf/useDismiss';
 import { SoundControl } from './SoundControl';
 import { appRoot, Dialog } from './ui/Dialog';
-import { PopMenu } from './ui/PopMenu';
+import { PopMenu, popClass } from './ui/PopMenu';
 import { ThemeFlag } from './ui/ThemeFlag';
 import type { ThemeStore } from './themeStore';
 import type { UserSettings } from '../types';
@@ -197,7 +197,7 @@ export const BarPanel: React.FC<{
       {tip ? <HoverTooltip label={tip}>{opener}</HoverTooltip> : opener}
       {open &&
         createPortal(
-          <div ref={panelRef} role="dialog" aria-label={panelLabel} data-bar-panel className="pop" style={{ width, maxWidth: 'calc(100vw - 16px)' }}>
+          <div ref={panelRef} role="dialog" aria-label={panelLabel} data-bar-panel className={popClass(ref.current)} style={{ width, maxWidth: 'calc(100vw - 16px)' }}>
             {children(close)}
           </div>,
           appRoot()

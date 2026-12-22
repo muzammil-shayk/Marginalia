@@ -169,7 +169,7 @@ export const NotesList: React.FC<NotesListProps> = ({
             aria-label="Search marks and notes"
             className={`w-full h-8 pl-8 pr-8 rounded-lg border text-[12.5px] outline-none [&::-webkit-search-cancel-button]:hidden focus-visible:ring-2 focus-visible:ring-gold/60 ${
               isDark
-                ? 'bg-night-2 border-stone-700 text-stone-100 placeholder:text-paper/50'
+                ? 'bg-night-2 border-stone-700 text-stone-100 placeholder:text-paper/50 in-data-focus:placeholder:text-muted'
                 : 'bg-white border-stone-200 text-stone-800 placeholder:text-muted'
             }`}
           />
@@ -249,7 +249,7 @@ export const NotesList: React.FC<NotesListProps> = ({
                   <div className="flex items-start gap-2">
                     <span
                       className="w-6 h-6 rounded-lg shrink-0 flex items-center justify-center"
-                      style={{ backgroundColor: `${a.color}26`, color: a.color }}
+                      style={{ backgroundColor: `${a.color}26`, color: `var(--kind-ink, ${a.color})` }}
                     >
                       <Icon className="w-3.5 h-3.5" />
                     </span>

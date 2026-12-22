@@ -9,6 +9,9 @@ import { createPortal } from 'react-dom';
 import { useDismiss } from '../pdf/useDismiss';
 import { appRoot } from './Dialog';
 
+/** Opened from something on focus mode's room, a panel is on it too. */
+export const popClass = (opener: Element | null) => (opener?.closest('.on-room') ? 'pop on-room' : 'pop');
+
 export interface MenuAnchor {
   /** What opened the menu: it is placed against it and gets focus back. */
   el: HTMLElement;
@@ -60,7 +63,7 @@ export const PopMenu: React.FC<{ anchor: MenuAnchor; label: string; onClose: () 
       ref={ref}
       role="menu"
       aria-label={label}
-      className="pop"
+      className={popClass(anchor.el)}
       onKeyDown={(e) => {
         if (e.key === 'Tab') return close(true);
         const rows = [...ref.current!.querySelectorAll<HTMLElement>('button')];

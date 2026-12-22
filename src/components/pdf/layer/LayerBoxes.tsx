@@ -145,7 +145,7 @@ export const LayerBoxes: React.FC<LayerBoxesProps> = ({ annotations, gestureHand
           const style: NoteStyle = a.noteStyle ?? 'outline';
           const filled = style === 'solid';
           const background =
-            style === 'solid' ? a.color : style === 'translucent' ? withAlpha(a.color, 0.3) : '#fffdf5';
+            style === 'solid' ? a.color : style === 'translucent' ? withAlpha(a.color, 0.3) : 'var(--note-paper, #fffdf5)';
           // Ink is chosen against whatever is actually behind it: a solid dark note needs light
           // handwriting, while a tint over the page must stay dark to read against the paper.
           const ink = filled && isDarkFill(a.color) ? '#fffdf5' : '#1c1917';

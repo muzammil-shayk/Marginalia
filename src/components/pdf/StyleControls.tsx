@@ -263,7 +263,7 @@ export const NoteStylePicker: React.FC<{
             className={`block w-4 h-3.5 rounded-[2px] ${isInkOnDark(color) ? DARK_SWATCH_RING : ''}`}
             style={{
               background:
-                option.value === 'solid' ? color : option.value === 'translucent' ? `${color}4d` : '#fffdf5',
+                option.value === 'solid' ? color : option.value === 'translucent' ? `${color}4d` : 'var(--note-paper, #fffdf5)',
               border: `1px solid ${color}`,
               borderLeftWidth: 3
             }}

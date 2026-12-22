@@ -131,7 +131,7 @@ export const OcrDocumentMenu: React.FC<{ docId: string; isDark: boolean; open: b
               const at = stops.indexOf(document.activeElement as HTMLElement);
               stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
             }}
-            className={`fixed z-50 w-[320px] max-w-[calc(100vw-16px)] p-4 space-y-3 rounded-2xl shadow-2xl border text-[12.5px] leading-relaxed ${
+            className={`${buttonRef.current?.closest('.on-room') ? 'on-room ' : ''}fixed z-50 w-[320px] max-w-[calc(100vw-16px)] p-4 space-y-3 rounded-2xl shadow-2xl border text-[12.5px] leading-relaxed ${
               isDark ? 'bg-night-3 border-stone-700 text-stone-200' : 'bg-white border-stone-200 text-stone-700'
             }`}
             style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' }}

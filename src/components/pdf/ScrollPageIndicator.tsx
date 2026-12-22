@@ -17,7 +17,6 @@ interface ScrollPageIndicatorProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   page: number;
   pageCount: number;
-  isDark?: boolean;
 }
 
 /** How long the indicator lingers after the last scroll event. */
@@ -26,8 +25,7 @@ const LINGER_MS = 900;
 export const ScrollPageIndicator: React.FC<ScrollPageIndicatorProps> = ({
   containerRef,
   page,
-  pageCount,
-  isDark = false
+  pageCount
 }) => {
   const [offset, setOffset] = useState<number | null>(null);
   const hideTimer = useRef<number | null>(null);
@@ -64,11 +62,7 @@ export const ScrollPageIndicator: React.FC<ScrollPageIndicatorProps> = ({
 
   return (
     <div
-      className={`fixed z-40 px-2.5 py-1 rounded-lg text-[12px] font-semibold tabular-nums select-none shadow-lg border pointer-events-none transition-opacity ${
-        isDark
-          ? 'bg-night-4 border-stone-700 text-stone-100'
-          : 'bg-white/95 border-stone-200 text-stone-800'
-      }`}
+      className="on-room fixed z-40 px-2.5 py-1 rounded-lg text-[12px] font-semibold tabular-nums select-none shadow-lg border pointer-events-none transition-opacity bg-white/95 border-stone-200 text-stone-800 dark:bg-night-4 dark:border-stone-700 dark:text-stone-100"
       style={{ top: offset, right }}
       aria-hidden
     >

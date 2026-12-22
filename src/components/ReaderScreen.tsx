@@ -218,10 +218,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     : paragraphNodes;
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors bg-[var(--reading-ground)] ${isDark ? 'text-stone-100' : 'text-ink'}`}>
+    <div className={`min-h-screen flex flex-col transition-colors duration-300 ease-out bg-[var(--reading-ground)] ${isDark ? 'text-stone-100' : 'text-ink'}`}>
       <ReaderControlBar settings={settings} onNavigate={onNavigate} isDark={isDark} focusMode={focusMode} onToggleFocus={onToggleFocus} annotations={annotations} doc={doc} themes={themes} panels={panels} poetryView={poetryView} selection={selection} refs={refs} markViews={markViews} marking={marking} layout={layout} extras={extras} collapse={collapse} />
 
-      <ReaderBody settings={settings} isDark={isDark} reduceMotion={reduceMotion} annotations={annotations} page={{ titleBlock, paragraphNodes: pageNodes }} doc={doc} poetryView={poetryView} panels={panels} selection={selection} refs={refs} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
+      <ReaderBody focusMode={focusMode} settings={settings} isDark={isDark} reduceMotion={reduceMotion} annotations={annotations} page={{ titleBlock, paragraphNodes: pageNodes }} doc={doc} poetryView={poetryView} panels={panels} selection={selection} refs={refs} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
 
       <ReaderPopovers settings={settings} isDark={isDark} annotations={annotations} popoverTopInset={popoverTopInset} selectionInView={selectionInView} themes={themes} panels={panels} selection={selection} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
 
@@ -230,7 +230,6 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
       {focusMode && (
         // The text reader's tools (no pen or shapes here: those draw on PDF pages only).
         <FocusPalette
-          isDark={isDark}
           spot={settings.focusPalette}
           onSpotChange={(spot) => onUpdateSettings?.((prev) => ({ ...prev, focusPalette: spot }))}
           groups={[

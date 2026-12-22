@@ -132,11 +132,11 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
 
   return (
     <div
-      className="flex flex-col h-screen max-h-screen min-h-0 overflow-hidden bg-[var(--reading-ground)]"
+      className="flex flex-col h-screen max-h-screen min-h-0 overflow-hidden transition-colors duration-300 ease-out bg-[var(--reading-ground)]"
     >
       <WorkspaceToolbar docId={docId} documentTitle={documentTitle} onNavigate={onNavigate} themeStore={themeStore} settings={settings} isDark={isDark} focusMode={focusMode} onToggleFocus={onToggleFocus} onFocusPaletteChange={onFocusPaletteChange} zoomTouchedRef={zoomTouchedRef} styles={styles} marking={marking} marks={marks} selection={selection} view={view} status={status} nav={nav} extras={extras} pageEdits={pageEdits} collapse={collapse} />
 
-      <WorkspaceBody settings={settings} isDark={isDark} styles={styles} pageTools={{ tool: pageTool, toolStrokeStyles: pageToolStrokeStyles, toolWeights: pageToolWeights }} marks={marks} mutations={mutations} geometry={geometry} selection={selection} view={view} status={status} nav={nav} extras={extras} pageEdits={pageEdits} collapse={collapse} />
+      <WorkspaceBody settings={settings} isDark={isDark} focusMode={focusMode} styles={styles} pageTools={{ tool: pageTool, toolStrokeStyles: pageToolStrokeStyles, toolWeights: pageToolWeights }} marks={marks} mutations={mutations} geometry={geometry} selection={selection} view={view} status={status} nav={nav} extras={extras} pageEdits={pageEdits} collapse={collapse} />
 
       {/* Always there, empty at rest: a live region added with its text is often not announced. */}
       <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-6 inset-x-0 z-40 flex justify-center">

@@ -9,14 +9,18 @@
  * Rendering happens in the renderer with the same pdf.js the workspace uses, and results are
  * cached twice over: in a module-level map so re-renders of the library are free, and in
  * `sessionStorage` so navigating away and back does not re-decode every book. The cache key
- * carries `updatedAt`, so a document that changes gets a fresh cover rather than a stale one.
+ * carries `updatedAt` and page one's black-outs, so a document that changes gets a fresh cover
+ * rather than a stale one. The marks are read each time, and black-outs painted in before anything
+ * is shown or kept: the original file still holds the words under them.
  *
  * Only two pages are decoded at a time. A library of thirty books would otherwise start thirty
  * pdf.js loading tasks at once and lock the interface up while the shelf paints.
  */
 
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
-import { originalDocumentUrl } from './documentStorage';
+import { asPdfMarks, isBlackout, type Annotation } from '../components/pdf/annotationModel';
+import { blackoutsByPage, paintBlackouts } from '../components/pdf/export/redaction';
+import { fetchAnnotations, originalDocumentUrl, savesSettled } from './documentStorage';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url).toString();
 
@@ -33,8 +37,16 @@ const inFlight = new Map<string, Promise<string | null>>();
 let active = 0;
 const queue: Array<() => void> = [];
 
-function cacheKey(id: string, updatedAt: string): string {
-  return `marginalia:thumb:${id}:${updatedAt}`;
+/** Stands for a page one that must stay empty: it holds, or may hold, words under a black-out. */
+export const BLANK_PAGE = 'blank';
+
+/** Page one's black-outs. */
+export const firstPageBlackouts = (marks: readonly Annotation[]): Annotation[] => blackoutsByPage(marks).get(1) ?? [];
+
+/** Names the picture by what is in it, so one drawn before a black-out came, moved or went is never found again. */
+export function cacheKey(id: string, updatedAt: string, blackouts: readonly Annotation[]): string {
+  const shapes = blackouts.map(({ kind, color, box, rects, points, weight }) => ({ kind, color, box, rects, points, weight }));
+  return `marginalia:thumb:${id}:${updatedAt}:${shapes.length ? JSON.stringify(shapes) : ''}`;
 }
 
 function readSession(key: string): string | null | undefined {
@@ -68,7 +80,7 @@ function releaseSlot(): void {
   queue.shift()?.();
 }
 
-async function renderFirstPage(id: string): Promise<string | null> {
+async function renderFirstPage(id: string, blackouts: readonly Annotation[]): Promise<string | null> {
   await takeSlot();
   const task = getDocument({ url: originalDocumentUrl(id, 'inline'), wasmUrl: PDF_WASM_URL });
   try {
@@ -88,6 +100,7 @@ async function renderFirstPage(id: string): Promise<string | null> {
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, canvasContext: context, viewport }).promise;
+    paintBlackouts(context, blackouts, canvas.width, canvas.height);
 
     return canvas.toDataURL('image/jpeg', 0.8);
   } catch {
@@ -101,7 +114,8 @@ async function renderFirstPage(id: string): Promise<string | null> {
 /**
  * A data URL for the document's first page, or null when there is no page to render — a DOCX,
  * EPUB or pasted text, or an original whose bytes never made it to disk. Callers fall back to
- * the monogram cover in that case.
+ * its opening lines in that case. `BLANK_PAGE` when the marks could not be read, or when there is
+ * no picture of a document with black-outs: its opening lines could be words under one.
  */
 export async function documentThumbnail(doc: {
   id: string;
@@ -109,7 +123,18 @@ export async function documentThumbnail(doc: {
   originalBytes: number;
   updatedAt: string;
 }): Promise<string | null> {
-  const key = cacheKey(doc.id, doc.updatedAt);
+  if (doc.format !== 'PDF' && doc.format !== 'HTML') return null;
+  // A black-out made a moment ago may still be on its way to disk.
+  await savesSettled(doc.id);
+  const stored = await fetchAnnotations(doc.id);
+  if (!stored) return BLANK_PAGE;
+  const marks = asPdfMarks(stored.annotations);
+  const src = await firstPagePicture(doc, firstPageBlackouts(marks));
+  return src ?? (marks.some(isBlackout) ? BLANK_PAGE : null);
+}
+
+async function firstPagePicture(doc: { id: string; originalBytes: number; updatedAt: string }, blackouts: readonly Annotation[]): Promise<string | null> {
+  const key = cacheKey(doc.id, doc.updatedAt, blackouts);
 
   if (memoryCache.has(key)) return memoryCache.get(key) ?? null;
 
@@ -119,8 +144,7 @@ export async function documentThumbnail(doc: {
     return stored || null;
   }
 
-  const renderable = (doc.format === 'PDF' || doc.format === 'HTML') && doc.originalBytes > 0;
-  if (!renderable) {
+  if (!doc.originalBytes) {
     memoryCache.set(key, null);
     return null;
   }
@@ -128,7 +152,7 @@ export async function documentThumbnail(doc: {
   const existing = inFlight.get(key);
   if (existing) return existing;
 
-  const work = renderFirstPage(doc.id).then((dataUrl) => {
+  const work = renderFirstPage(doc.id, blackouts).then((dataUrl) => {
     memoryCache.set(key, dataUrl);
     // Only successes are persisted: a failure may have been a server that had not come up yet,
     // and caching that for the session would leave the card blank until a reload.

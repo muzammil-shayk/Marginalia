@@ -335,7 +335,21 @@ export async function fetchAnnotations(id: string, signal?: AbortSignal): Promis
  * little wasteful per keystroke — which is why callers debounce — but it removes any chance of
  * the on-disk set drifting out of sync with what the reader can see.
  */
-export async function saveAnnotations(id: string, annotations: Annotation[]): Promise<boolean> {
+export function saveAnnotations(id: string, annotations: Annotation[]): Promise<boolean> {
+  const save = putAnnotations(id, annotations);
+  saving.set(id, save);
+  void save.then(() => saving.get(id) === save && saving.delete(id));
+  return save;
+}
+
+const saving = new Map<string, Promise<boolean>>();
+
+/** Resolves when no save of this document's marks is under way. */
+export async function savesSettled(id: string): Promise<void> {
+  while (saving.has(id)) await saving.get(id);
+}
+
+async function putAnnotations(id: string, annotations: Annotation[]): Promise<boolean> {
   try {
     const res = await fetch(`/api/documents/${id}/annotations`, {
       method: 'PUT',

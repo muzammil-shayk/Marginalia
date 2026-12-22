@@ -49,7 +49,7 @@ export const FocusChrome: React.FC<{ focus: boolean; selecting: boolean; childre
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
       }}
-      className={`focus-chrome fixed inset-x-0 top-0 z-40 ${shown ? '' : 'pointer-events-none'}`}
+      className={`focus-chrome on-room fixed inset-x-0 top-0 z-40 ${shown ? '' : 'pointer-events-none'}`}
     >
       {children}
     </div>
@@ -57,15 +57,13 @@ export const FocusChrome: React.FC<{ focus: boolean; selecting: boolean; childre
 };
 
 /** The way out, in the top-right corner, beside the page rather than over it. */
-export const FocusExit: React.FC<{ onExit: () => void; isDark: boolean }> = ({ onExit, isDark }) => (
+export const FocusExit: React.FC<{ onExit: () => void }> = ({ onExit }) => (
   <HoverTooltip label={`Leave focus mode (${FOCUS_HOTKEY} or Esc)`}>
     <button
       type="button"
       onClick={onExit}
       aria-label={`Leave focus mode (${FOCUS_HOTKEY} or Escape)`}
-      className={`fixed top-3 right-4 z-30 p-2 rounded-full cursor-pointer text-muted transition-colors ${
-        isDark ? 'hover:bg-white/10 hover:text-paper' : 'hover:bg-black/5 hover:text-ink'
-      }`}
+      className="on-room fixed top-3 right-4 z-30 p-2 rounded-full cursor-pointer text-muted transition-colors hover:bg-white/10 hover:text-paper"
     >
       <Minimize2 className="w-4 h-4" />
     </button>

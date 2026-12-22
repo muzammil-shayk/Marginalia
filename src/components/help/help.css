@@ -460,7 +460,7 @@
 .hc-leafp[data-over] { box-shadow: 0 0 0 4px var(--nav-active-fg), 0 14px 28px -14px rgb(0 0 0 / 0.32); }
 
 /* ── Focus mode ── */
-.hc-hush { position: absolute; inset: 0; background: var(--ground); }
+.hc-hush { position: absolute; inset: 0; background: var(--room); }
 .hc-scene[data-calm] > .hc-bar { position: absolute; left: 0; right: 0; top: 0; }
 .hc-rail { position: absolute; z-index: 3; left: 0; top: 0; bottom: 0; width: clamp(96px, 17cqi, 150px); padding: 22px 16px; display: grid; align-content: start; gap: 17px; border-right: 1px solid var(--line); background: var(--ground); }
 .hc-rail i { height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--text) 17%, transparent); }

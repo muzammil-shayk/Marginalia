@@ -175,7 +175,7 @@ export const PdfCollapsed: React.FC<{
     const bands = plan.bands.get(page) ?? [];
     return (
       <section key={page} data-collapse-page={page} className="collapse-run flex flex-col items-center gap-1.5" aria-label={`Page ${page}`}>
-        <div className="flex items-center gap-3 self-stretch max-w-full mx-auto" style={{ width: sizes.get(page)?.w }}>
+        <div className="on-room flex items-center gap-3 self-stretch max-w-full mx-auto" style={{ width: sizes.get(page)?.w }}>
           <span className="caps caps-sm text-gold">Page {page}</span>
           <button type="button" onClick={() => collapse.readFrom(page)} className="collapse-fold-read ml-auto" title="Show the whole document, at this page">
             Open page
@@ -193,7 +193,7 @@ export const PdfCollapsed: React.FC<{
 
   return (
     <div className="space-y-5 max-w-full">
-      <div className="mx-auto" style={{ maxWidth: 760 }}>
+      <div className="on-room mx-auto" style={{ maxWidth: 760 }}>
         <CollapseBar
           filter={filter}
           context={context}
@@ -211,7 +211,7 @@ export const PdfCollapsed: React.FC<{
         s.kind === 'show' ? (
           <React.Fragment key={`show-${s.from}`}>{Array.from({ length: s.to - s.from + 1 }, (_, i) => section(s.from + i + 1))}</React.Fragment>
         ) : (
-          <div key={`fold-${s.from}-${s.to}`} className="mx-auto" style={{ maxWidth: 760 }}>
+          <div key={`fold-${s.from}-${s.to}`} className="on-room mx-auto" style={{ maxWidth: 760 }}>
             <CollapseFold from={s.from} to={s.to} total={pageCount} unit="page" onOpen={() => collapse.openFold(s)} onReadFrom={() => collapse.readFrom(s.from + 1)} />
           </div>
         )

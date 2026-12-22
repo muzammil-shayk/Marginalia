@@ -374,7 +374,7 @@ export const Paragraph = React.memo(function Paragraph({
         {renderText()}
       </p>
 
-      <div className="mt-2 flex items-center justify-between opacity-75 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+      <div className="mt-2 flex items-center justify-between opacity-75 in-data-focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
         <button
           type="button"
           data-para-note
@@ -389,7 +389,7 @@ export const Paragraph = React.memo(function Paragraph({
         </button>
         {notes.length > 0 && (
           // Gold on its own 10% tint: 4.78:1 on paper; the dark gold is lighter still on night.
-          <span className="text-[10px] font-semibold text-gold bg-gold/10 px-2 py-0.5 rounded-full">
+          <span className="text-[10px] font-semibold text-gold bg-gold/10 in-data-focus:bg-stone-500/10 px-2 py-0.5 rounded-full">
             {plural(notes.length, 'note')}
           </span>
         )}
