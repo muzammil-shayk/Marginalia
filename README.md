@@ -54,9 +54,6 @@ It also checks Black it out (Words mode, and that a redacted export holds none o
 words), and launches the real app on an empty profile to see the first-run tour and the
 feedback dialog.
 
-The guide on My Collections uses real screenshots of the app. After changing anything it shows,
-retake them with `npm run guide:capture` (it uses a throwaway library, never yours).
-
 ## Releasing
 
 1. Bump the version in `package.json`, `package-lock.json` and `CURRENT_APP_VERSION` in

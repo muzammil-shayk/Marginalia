@@ -4,7 +4,7 @@
  * read from disk only for the books on show.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, MotifPath } from './icons';
 import { AnnotationFocus, ReaderJump, Screen, TransitionType, UserSettings } from '../types';
 import type { Library } from '../hooks/useLibrary';
@@ -137,6 +137,12 @@ const BookMarks: React.FC<{
   const [marks, setMarks] = useState<Annotation[] | null>(null);
   const [failed, setFailed] = useState(false);
 
+  // "Show all" removes itself: the first of the rows it brought takes the focus it had.
+  const firstMore = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (all) firstMore.current?.focus();
+  }, [all]);
+
   useEffect(() => {
     if (!open || marks) return;
     let cancelled = false;
@@ -179,8 +185,8 @@ const BookMarks: React.FC<{
           <p className="hint pt-2">Nothing filed here any more.</p>
         ) : (
           <>
-            {marks.slice(0, all ? undefined : FIRST_MARKS).map((a) => (
-              <button key={String(a.id)} type="button" className="mark-row" onClick={() => onOpenMark(markPlace(doc, a))}>
+            {marks.slice(0, all ? undefined : FIRST_MARKS).map((a, i) => (
+              <button ref={i === FIRST_MARKS ? firstMore : undefined} key={String(a.id)} type="button" className="mark-row" onClick={() => onOpenMark(markPlace(doc, a))}>
                 <span>{a.paragraph ? `¶ ${String(a.paragraph)}` : `p. ${String(a.page ?? '?')}`}</span>
                 <MarkWords mark={a} />
               </button>

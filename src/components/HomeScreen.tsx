@@ -12,6 +12,7 @@ import { continueDocument, filterDocuments, shelfGroups, type LibraryFormat, typ
 import { plural } from '../utils/plural';
 import { Bookshelf } from './Bookshelf';
 import { HoverTooltip } from './HoverTooltip';
+import { HomeTutorials } from './help/HomeTutorials';
 import { ContinueReading } from './home/ContinueReading';
 import { LibraryTable } from './home/LibraryTable';
 import { isTypingTarget } from './pdf/workspaceKeys';
@@ -246,6 +247,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
           )}
           <LibraryTable docs={visible} settings={settings} library={library} onOpen={onOpenDocument} onOpenFolder={folder ? undefined : onOpenFolder} />
         </>
+      )}
+
+      {/* Out of the way of a search. Hidden, not removed, so a demo already watched does not start over. */}
+      {!folder && status === 'ready' && (
+        <div hidden={query.trim() !== '' || format !== 'all'}>
+          <HomeTutorials onSeeAll={() => onNavigate('help', 'push')} />
+        </div>
       )}
     </main>
   );

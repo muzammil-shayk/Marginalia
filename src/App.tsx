@@ -35,7 +35,6 @@ import { ErrorDialog } from './components/ErrorDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FOCUS_HOTKEY } from './components/FocusMode';
 import { Tutorial } from './components/Tutorial';
-import { showGuide } from './components/GuideSection';
 import { FeedbackDialog, FeedbackPrompt } from './components/Feedback';
 import { MotifTracer } from './components/MotifTracer';
 import type { OpenedClassPack } from './utils/documentStorage';
@@ -862,11 +861,7 @@ export default function App() {
             setTutorialRequested(false);
           }}
           isDark={isDark}
-          onShowGuide={() => {
-            navigate('help', 'push');
-            // Once Help has mounted, and the dialog has gone, so focus and scrolling land on the page.
-            window.setTimeout(showGuide, 450);
-          }}
+          onShowGuide={() => navigate('help', 'push')}
         />
 
         {/* Screen Rendering */}
@@ -987,7 +982,7 @@ export default function App() {
                       />
                     )}
 
-                    {currentScreen === 'help' && <HelpScreen isDark={isDark} />}
+                    {currentScreen === 'help' && <HelpScreen />}
 
                     {currentScreen === 'settings' && (
                       <SettingsScreen
