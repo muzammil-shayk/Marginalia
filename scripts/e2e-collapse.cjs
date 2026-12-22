@@ -189,6 +189,8 @@ async function main() {
   // 2b. A drag from the first strip into the second marks only the words in sight, never the
   //     part of the page folded away between them.
   const before = (await api(`/documents/${pdf.id}/annotations`)).annotations.length;
+  // Where the two strips stand before the new mark widens them, as fractions of the page.
+  const bands = await js(`return [...document.querySelectorAll('[data-collapse-page="2"] .pdf-band')].map((b) => [Number(b.dataset.bandTop), Number(b.dataset.bandBottom)]);`);
   const dragged = await js(`
     const strips = [...document.querySelectorAll('[data-collapse-page="2"] .pdf-band')];
     const inSight = (strip) => {
@@ -216,13 +218,14 @@ async function main() {
   `);
   await sleep(1500);
   const made = (await api(`/documents/${pdf.id}/annotations`)).annotations.slice(before);
-  // Strips on page 2: the box (0.1–0.5) and the low highlight (0.86–0.885), each with about a line of context.
-  const inStrips = (r) => (r.y >= 0.07 && r.y + r.h <= 0.53) || (r.y >= 0.83 && r.y + r.h <= 0.91);
+  // In sight: at least half the line's height shows in a strip. A strip's edge may cut a line, and how
+  // much of it shows differs by a pixel between machines' fonts, so no line's place is written here.
+  const inStrips = (r) => bands.some(([top, bottom]) => r.y + r.h / 2 >= top - 0.001 && r.y + r.h / 2 <= bottom + 0.001);
   const rects = made.flatMap((m) => m.rects ?? []);
   check(
     'PDF: a drag across two strips marks only the words in sight',
-    dragged === true && made.length > 0 && made.every((m) => m.page === 2) && rects.length > 0 && rects.every(inStrips),
-    JSON.stringify({ dragged, marks: made.length, rects: rects.map((r) => [+r.y.toFixed(3), +(r.y + r.h).toFixed(3)]) })
+    dragged === true && bands.length === 2 && made.length > 0 && made.every((m) => m.page === 2) && rects.length > 0 && rects.every(inStrips),
+    JSON.stringify({ dragged, bands, marks: made.length, rects: rects.map((r) => [+r.y.toFixed(3), +(r.y + r.h).toFixed(3)]) })
   );
 
   // 3. Open page 9.

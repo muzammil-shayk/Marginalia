@@ -275,7 +275,8 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
 
   const stage = deskBook.closest('.shelf-stage');
   const stageStyle = stage ? getComputedStyle(stage) : null;
-  const ground = getComputedStyle(document.getElementById('app-container') ?? document.body).backgroundColor;
+  const tokens = getComputedStyle(document.getElementById('app-container') ?? document.body);
+  const ground = tokens.getPropertyValue('--reading-ground');
 
   const root = document.createElement('div');
   root.className = 'shelf-zoom';
@@ -303,14 +304,14 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
 
   // Where the reader will put page one, until it can be measured. The PDF viewer opens a page at
   // 125% (A4 is 595pt wide) unless that is under half or over 2.5x its column, then fits it; the text
-  // reader's column is at most 672px. Both sit centred in the content area, under their bars.
+  // reader's page is at most 704px. Both sit centred in the content area, under their bars.
   const aside = document.querySelector('#app-container > aside');
   const left = aside && aside.getClientRects().length ? aside.getBoundingClientRect().right : 0;
   const area = window.innerWidth - left;
   const column = area - 32;
   const atZoom = 1.25 * 595;
-  const guessW = img ? (atZoom < column * 0.5 || atZoom > column * 2.5 ? column - 48 : atZoom) : Math.min(672, area);
-  const guess: Box = { x: left + Math.max(area / 2, 16 + guessW / 2), y: img ? 168 : 158, w: guessW };
+  const guessW = img ? (atZoom < column * 0.5 || atZoom > column * 2.5 ? column - 48 : atZoom) : Math.min(704, area);
+  const guess: Box = { x: left + Math.max(area / 2, 16 + guessW / 2), y: 112, w: guessW };
 
   // Built at its likely final size so text and image are drawn sharp, then scaled down to the desk.
   const bw = Math.max(w0, guessW);
@@ -328,11 +329,11 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
   const leaf = page.cloneNode(true) as HTMLElement;
   sheet.append(shadow, leaf);
   // A text page is set larger than the reader sets its lines, so the two would double-expose: it fades
-  // into the reader's ground (the veil) while the reader's own page shows through.
+  // into the reader's paper (the veil) while the reader's own page shows through.
   const textPage = !img;
   const veil = document.createElement('div');
   veil.className = 'shelf-zoom-veil';
-  veil.style.background = ground;
+  veil.style.background = tokens.getPropertyValue('--page');
   if (textPage) sheet.append(veil);
   if (!reduced) root.append(sheet);
   document.body.append(root);

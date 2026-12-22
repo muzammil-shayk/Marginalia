@@ -5,10 +5,12 @@
 
 import type { PdfViewMode } from '../../../utils/documentStorage';
 
-/** The row/column gap between pages (`gap-5`, 1.25rem). */
-export const PAGE_GAP_PX = 20;
-/** The scroll area's side padding the pages sit inside (24px each side). */
-export const AREA_PAD_X = 48;
+/** The gap between a grid's pages (`gap-7`): room for a page's tabs. */
+export const PAGE_GAP_PX = 28;
+/** Kept clear beside the pages: 40px a side, where their tabs stand out (24px, and 6px more under the pointer). */
+export const AREA_PAD_X = 80;
+/** Beside the open book: on each side 16px of padding, a 28px turn button and 22px for the tabs. */
+export const BOOK_PAD_X = 132;
 /** Its top and bottom padding. */
 export const AREA_PAD_Y = 40;
 
@@ -31,7 +33,7 @@ export function fitScale(
   whole = mode !== 'single'
 ): number {
   const { cols, rows } = viewGrid(mode);
-  const across = (area.width - AREA_PAD_X - (cols - 1) * PAGE_GAP_PX) / (cols * page.width);
+  const across = (area.width - (mode === 'spread' ? BOOK_PAD_X : AREA_PAD_X) - (cols - 1) * PAGE_GAP_PX) / (cols * page.width);
   if (!whole) return across;
   const down = (area.height - AREA_PAD_Y - (rows - 1) * PAGE_GAP_PX) / (rows * page.height);
   return Math.min(across, down);
@@ -43,7 +45,7 @@ export function fitScale(
  * box); then the width fit, kept between 0.5 and 3.
  */
 export function openingZoom(pageWidth: number, columnWidth: number, defaultZoom: number): number {
-  const fit = (columnWidth - 48) / pageWidth;
+  const fit = (columnWidth - AREA_PAD_X) / pageWidth;
   const atDefault = pageWidth * defaultZoom;
   const badFit = atDefault < columnWidth * 0.5 || atDefault > columnWidth * 2.5;
   return badFit ? Math.max(0.5, Math.min(3, fit)) : defaultZoom;

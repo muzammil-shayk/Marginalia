@@ -5,7 +5,7 @@
  *
  * - `OcrPageStatus`: on a scanned page, nothing at rest; selecting on the page reads it (PdfPage),
  *   and only that read shows, as small progress with Cancel, or a quiet error.
- * - `OcrDocumentMenu`: a toolbar button whose panel reads every scanned page, with page n of N,
+ * - `OcrDocumentMenu`: opened from the More menu, a panel that reads every scanned page, with page n of N,
  *   Cancel, and plain words on what OCR gets right and wrong.
  * The wording lives in ocrView.ts (tested).
  */
@@ -55,10 +55,9 @@ export const OcrPageStatus: React.FC<{ docId: string; pageNumber: number; lowere
 };
 
 /** The toolbar's "make the whole document selectable" button and its panel. */
-export const OcrDocumentMenu: React.FC<{ docId: string; isDark: boolean }> = ({ docId, isDark }) => {
+export const OcrDocumentMenu: React.FC<{ docId: string; isDark: boolean; open: boolean; setOpen: (open: boolean) => void }> = ({ docId, isDark, open, setOpen }) => {
   const ocr = useDocumentOcr(docId);
   const view = docOcrView(ocr);
-  const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -75,10 +74,10 @@ export const OcrDocumentMenu: React.FC<{ docId: string; isDark: boolean }> = ({ 
     });
     return () => cancelAnimationFrame(frame);
   }, [open, view.kind]);
-  /** Escape: closed, and focus back on the toolbar button that opened it. */
+  /** Escape: closed, and focus back in the bar: its button, or More when that goes with the panel. */
   const closeToButton = () => {
     setOpen(false);
-    buttonRef.current?.focus({ preventScroll: true });
+    (running ? buttonRef.current : document.querySelector<HTMLElement>('.r-head [aria-label="More"]'))?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     if (!open) return setPos(null);
@@ -93,19 +92,21 @@ export const OcrDocumentMenu: React.FC<{ docId: string; isDark: boolean }> = ({ 
     return () => window.removeEventListener('resize', measure);
   }, [open]);
   const running = view.kind === 'running';
+  // In the bar only while there is something to see or stop.
+  if (!open && !running) return null;
   return (
     <div ref={ref} className="relative">
       <HoverTooltip label={running ? view.label : 'Make scanned pages selectable'}>
         <button
           ref={buttonRef}
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpen(!open)}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label="Make scanned pages selectable"
-          className={`p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer ${running || open ? 'text-gold dark:text-gold' : 'text-muted'}`}
+          className="icon-btn"
         >
-          {running ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <ScanText className="w-4 h-4" weight={open ? 'bold' : 'regular'} />}
+          {running ? <Loader2 className="motion-safe:animate-spin" /> : <ScanText />}
         </button>
       </HoverTooltip>
       {open &&

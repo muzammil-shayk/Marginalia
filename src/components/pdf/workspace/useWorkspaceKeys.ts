@@ -117,7 +117,7 @@ export function useWorkspaceKeys(deps: UseWorkspaceKeysDeps) {
             return;
           }
           // A tool key with text selected marks it, exactly like tapping the toolbar button.
-          handleToolTap(action.tool);
+          handleToolTap(action.tool, true);
           if (hasSelection && isTextAnchored(action.tool)) window.getSelection()?.removeAllRanges();
           return;
         case 'theme': {

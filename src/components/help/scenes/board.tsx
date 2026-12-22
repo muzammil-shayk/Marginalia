@@ -80,7 +80,7 @@ export const board: Scene = {
   how: (
     <>
       <Board />
-      Open the Excerpt board above the text, then drag a passage from the tray, or click it to place it.
+      Open the Excerpt board from the ··· menu above the text, then drag a passage from the tray, or click it to place it.
     </>
   ),
   more: [

@@ -12,14 +12,14 @@ export interface UseMarkGeometryDeps {
   focusMode: boolean;
   marks: Pick<WorkspaceMarks, 'annotations'>;
   selection: Pick<WorkspaceSelection, 'editingId' | 'selectedId'>;
-  view: Pick<WorkspaceView, 'scale' | 'scrollRef'>;
+  view: Pick<WorkspaceView, 'scale' | 'scrollRef' | 'showNotes'>;
 }
 
 export function useMarkGeometry(deps: UseMarkGeometryDeps) {
   const { focusMode } = deps;
   const { annotations } = deps.marks;
   const { editingId, selectedId } = deps.selection;
-  const { scale, scrollRef } = deps.view;
+  const { scale, scrollRef, showNotes } = deps.view;
 
   const byPage = useMemo(() => {
     const map = new Map<number, Annotation[]>();
@@ -30,6 +30,12 @@ export function useMarkGeometry(deps: UseMarkGeometryDeps) {
     }
     return map;
   }, [annotations]);
+
+  /** What the pages draw: everything, or everything but the margin notes. */
+  const drawnByPage = useMemo(
+    () => (showNotes ? byPage : new Map([...byPage].map(([page, list]) => [page, list.filter((a) => a.kind !== 'note')]))),
+    [byPage, showNotes]
+  );
 
   /**
    * The selected mark's rectangle in viewport coordinates, for placing its properties menu.
@@ -100,7 +106,7 @@ export function useMarkGeometry(deps: UseMarkGeometryDeps) {
     ? (document.querySelector<HTMLElement>('.focus-chrome')?.offsetHeight ?? 0)
     : (scrollRef.current?.getBoundingClientRect().top ?? 0);
 
-  return { byPage, editing, markRect, popoverTopInset, selectedMark };
+  return { byPage, drawnByPage, editing, markRect, popoverTopInset, selectedMark };
 }
 
 export type MarkGeometry = ReturnType<typeof useMarkGeometry>;

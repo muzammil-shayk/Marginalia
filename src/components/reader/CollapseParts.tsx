@@ -76,7 +76,7 @@ export const CollapseBar: React.FC<{
               aria-checked={context === n}
               onClick={() => onContext(n)}
               className={`min-w-7 h-6 px-2 rounded-full text-[11.5px] cursor-pointer transition-colors ${
-                context === n ? 'bg-accent text-on-accent' : 'hover:text-ink dark:hover:text-paper'
+                context === n ? 'bg-nav-active text-nav-active-fg' : 'hover:text-ink dark:hover:text-paper'
               }`}
             >
               {n}

@@ -263,25 +263,19 @@ const OPTION_LIST: { key: keyof FindOptions; glyph: string; label: string }[] = 
  * The find strip. Render it inside the surface's sticky toolbar block so it never covers text.
  * `note`: one quiet line under the bar (a PDF's scanned pages that are not searched yet).
  */
-export const FindBar: React.FC<{ find: DocumentFind; isDark: boolean; className?: string; note?: React.ReactNode }> = ({ find, isDark, className = '', note }) => {
+export const FindBar: React.FC<{ find: DocumentFind; note?: React.ReactNode }> = ({ find, note }) => {
   if (!find.open) return null;
   const label = findCountLabel(find.query, find.hits.length, find.current, find.loading);
   const none = !find.loading && !!find.query.trim() && find.hits.length === 0;
-  const btn = `w-8 h-8 shrink-0 flex items-center justify-center rounded-lg cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-default ${
-    isDark ? 'text-paper/80 hover:bg-nav-hover hover:text-paper' : 'text-stone-600 hover:bg-stone-200/70 hover:text-ink'
-  }`;
   return (
     <div
       role="search"
       aria-label="Find in document"
-      className={`find-bar flex flex-wrap items-center gap-x-1 gap-y-1.5 ${className}`}
+      data-none={none || undefined}
+      className="find-bar"
     >
-      <label
-        className={`flex items-center gap-2 flex-1 min-w-0 sm:max-w-sm h-9 pl-3 pr-2 rounded-full border transition-colors focus-within:border-gold ${
-          isDark ? 'bg-night-1 border-stone-700' : 'bg-white border-stone-300'
-        } ${none ? 'border-red-400/70 dark:border-red-300/60' : ''}`}
-      >
-        <Search className="w-3.5 h-3.5 shrink-0 text-muted" />
+      <span className="search-field">
+        <Search aria-hidden />
         <input
           ref={find.inputRef}
           type="text"
@@ -302,14 +296,14 @@ export const FindBar: React.FC<{ find: DocumentFind; isDark: boolean; className?
           aria-label="Find in document"
           aria-describedby="find-count"
           spellCheck={false}
-          className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-stone-900 dark:text-paper placeholder:text-muted"
+          className="field"
         />
-        <span id="find-count" aria-live="polite" className={`shrink-0 text-[11.5px] tabular-nums ${none ? 'text-red-700 dark:text-red-300' : 'text-muted'}`}>
-          {label}
-        </span>
-      </label>
+      </span>
+      <output id="find-count" aria-live="polite">
+        {label}
+      </output>
 
-      <div className="flex items-center gap-0.5 max-sm:order-last max-sm:basis-full max-sm:pl-1">
+      <div className="flex items-center gap-0.5">
         {OPTION_LIST.map((o) => {
           const on = !!find.options[o.key];
           return (
@@ -319,9 +313,7 @@ export const FindBar: React.FC<{ find: DocumentFind; isDark: boolean; className?
                 aria-pressed={on}
                 aria-label={o.label}
                 onClick={() => find.setOptions({ ...find.options, [o.key]: !on })}
-                className={`${btn} text-[12.5px] font-semibold ${o.key === 'wholeWord' ? 'underline decoration-1 underline-offset-2' : ''} ${
-                  on ? (isDark ? 'bg-nav-active text-nav-active-fg' : 'bg-nav-active text-nav-active-fg') : ''
-                }`}
+                className={`icon-btn ${o.key === 'wholeWord' ? 'underline decoration-1 underline-offset-2' : ''}`}
               >
                 {o.glyph}
               </button>
@@ -332,22 +324,22 @@ export const FindBar: React.FC<{ find: DocumentFind; isDark: boolean; className?
 
       <div className="flex items-center gap-0.5">
         <HoverTooltip label={`Previous (⇧Enter, ⇧${MOD}G)`}>
-          <button type="button" onClick={find.prev} disabled={!find.hits.length} aria-label="Previous match" className={btn}>
-            <ChevronUp className="w-4 h-4" />
+          <button type="button" onClick={find.prev} disabled={!find.hits.length} aria-label="Previous match" className="icon-btn">
+            <ChevronUp />
           </button>
         </HoverTooltip>
         <HoverTooltip label={`Next (Enter, ${MOD}G)`}>
-          <button type="button" onClick={find.next} disabled={!find.hits.length} aria-label="Next match" className={btn}>
-            <ChevronDown className="w-4 h-4" />
+          <button type="button" onClick={find.next} disabled={!find.hits.length} aria-label="Next match" className="icon-btn">
+            <ChevronDown />
           </button>
         </HoverTooltip>
         <HoverTooltip label="Close (Esc)">
-          <button type="button" onClick={find.close} aria-label="Close find" className={btn}>
-            <X className="w-3.5 h-3.5" />
+          <button type="button" onClick={find.close} aria-label="Close find" className="icon-btn">
+            <X />
           </button>
         </HoverTooltip>
       </div>
-      {note && <div className="basis-full pl-3 text-[11.5px] text-muted empty:hidden">{note}</div>}
+      {note && <div className="basis-full pl-1 text-[12.5px] text-muted empty:hidden">{note}</div>}
     </div>
   );
 };

@@ -33,7 +33,9 @@ export const FocusChrome: React.FC<{ focus: boolean; selecting: boolean; childre
     // Called by the top 24px; kept while the pointer is over the bar it called.
     const onMove = (e: PointerEvent) => {
       const limit = ref.current && ref.current.dataset.shown === 'true' ? ref.current.getBoundingClientRect().bottom : 24;
-      setNearTop(e.pointerType === 'mouse' && e.clientY <= limit);
+      // And while a menu opened from it is up.
+      const menu = Boolean(ref.current?.querySelector('[aria-expanded="true"]'));
+      setNearTop(menu || (e.pointerType === 'mouse' && e.clientY <= limit));
     };
     window.addEventListener('pointermove', onMove);
     return () => window.removeEventListener('pointermove', onMove);

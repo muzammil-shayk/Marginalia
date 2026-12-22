@@ -111,14 +111,14 @@ export const pages: Scene = {
   what: 'See one page to read closely, two like an open book, or four or six to find your way.',
   how: (
     <>
-      Choose 1, 2, 4 or 6 pages above a PDF (under ··· in a narrow window). With two open, turn with <kbd>←</kbd> <kbd>→</kbd>, the arrows at the edges, or a sideways swipe.
+      Choose 1, 2, 4 or 6 pages above a PDF (under View in a narrow window). With two open, turn with <kbd>←</kbd> <kbd>→</kbd>, the arrows at the edges, or a sideways swipe.
     </>
   ),
   more: [
     'With four or six pages in view, click one to open it at reading size.',
     'Fit page shows the whole page, or all the pages in view, in the window.',
     'Text, EPUB and DOCX books open one page or two.',
-    'The ··· menu above a PDF also zooms in and out, fits the page to the width, and inserts or deletes a page.'
+    'The toolbar also zooms in and out, and fits the page to the width. The ··· menu above a PDF inserts or deletes a page.'
   ],
   alt: 'A short book about the Moon is shown one page at a time, then as two facing pages, and one page is turned. Then four pages show at once, then all six, so the whole cycle of the Moon can be seen together. Page 5, the Full Moon, is clicked and opens at reading size.',
   height: 480,

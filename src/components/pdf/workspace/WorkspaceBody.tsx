@@ -3,10 +3,10 @@
  * (moved verbatim from PdfWorkspace).
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Loader2, FileWarning, ChevronLeft, ChevronRight } from '../../icons';
 import { UserSettings } from '../../../types';
-import { PdfTool, StrokeStyle } from '../annotationModel';
+import type { Annotation, PdfTool, StrokeStyle } from '../annotationModel';
 import { PdfPage } from '../PdfPage';
 import { NotesList } from '../NotesList';
 import type { WorkspaceMarks, WorkspaceSelection, WorkspaceStatus, WorkspaceView } from './workspaceState';
@@ -18,6 +18,10 @@ import type { WorkspaceExtras } from './useWorkspaceExtras';
 import type { PageEdits } from './usePageEdits';
 import { PdfCollapsed, type PdfCollapse } from './PdfCollapsed';
 import { pairStart } from './pageInView';
+import { BookTabs, PageTabs } from './PageTabs';
+import type { TabLook } from '../../../utils/paperTabs';
+
+const NO_MARKS: Annotation[] = [];
 
 /** What the page itself acts as: Black it out's mode stands in for the mask tool. */
 export interface PageTools {
@@ -33,12 +37,12 @@ export interface WorkspaceBodyProps {
   pageTools: Pick<PageTools, 'tool' | 'toolStrokeStyles' | 'toolWeights'>;
   marks: Pick<WorkspaceMarks, 'annotations'>;
   mutations: Pick<MarkMutations, 'createAnnotation' | 'deleteAnnotation' | 'retagAnnotation' | 'startEditing' | 'updateAnnotation'>;
-  geometry: Pick<MarkGeometry, 'byPage'>;
+  geometry: Pick<MarkGeometry, 'byPage' | 'drawnByPage'>;
   selection: Pick<WorkspaceSelection, 'hoveredId' | 'setHoveredId' | 'selectedId' | 'setSelectedId'>;
   view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'pdf' | 'scale' | 'scrollRef' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'isPanelOpen' | 'loadError'>;
   nav: Pick<PdfNavigation, 'openPage' | 'bookOn' | 'bookRef' | 'goToPage'>;
-  extras: Pick<WorkspaceExtras, 'scrollToAnnotation'>;
+  extras: Pick<WorkspaceExtras, 'openMark' | 'scrollToAnnotation'>;
   pageEdits: Pick<PageEdits, 'handleDeletePage'>;
   collapse: PdfCollapse;
 }
@@ -48,13 +52,14 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
   const { tool, toolStrokeStyles, toolWeights } = pageTools;
   const { annotations } = marks;
   const { createAnnotation, deleteAnnotation, retagAnnotation, startEditing, updateAnnotation } = mutations;
-  const { byPage } = geometry;
+  const { byPage, drawnByPage } = geometry;
   const { hoveredId, setHoveredId, selectedId, setSelectedId } = selection;
   const { currentPage, pageCount, pdf, scale, scrollRef, viewMode } = view;
   const { isPanelOpen, loadError } = status;
   const { openPage, bookOn, bookRef, goToPage } = nav;
-  const { scrollToAnnotation } = extras;
+  const { openMark, scrollToAnnotation } = extras;
   const { handleDeletePage } = pageEdits;
+  const look = useMemo<TabLook>(() => ({ themes: settings.activeThemes, terminologyColor: settings.terminologyColor, unit: 'Page' }), [settings.activeThemes, settings.terminologyColor]);
   return (
   <>
       <div className="flex-1 flex min-h-0 min-w-0">
@@ -78,15 +83,18 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
             </div>
           ) : (() => {
             const pageNumbers = Array.from({ length: pageCount }, (_, i) => i + 1);
-            const renderPage = (pageNumber: number, offstage = false) => (
+            const tabs = { look, lit: hoveredId, onOpen: openMark };
+            const edgeOf = (n: number, view: 'page' | 'pair' | 'grid') => (H: number) => <PageTabs annotations={byPage.get(n) ?? NO_MARKS} page={n} H={H} view={view} {...tabs} />;
+            const renderPage = (pageNumber: number, edge?: 'page' | 'pair' | 'grid', offstage = false) => (
               <PdfPage
                 key={pageNumber}
                 offstage={offstage}
+                edge={edge && edgeOf(pageNumber, edge)}
                 lowRes={viewMode === 'grid4' || viewMode === 'grid6'}
                 pdf={pdf}
                 pageNumber={pageNumber}
                 scale={scale}
-                annotations={byPage.get(pageNumber) || []}
+                annotations={drawnByPage.get(pageNumber) || []}
                 tool={tool}
                 activeColor={activeColor}
                 activeThemeIds={activeThemeIds}
@@ -129,7 +137,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
               // shows finished pages and React keeps each page (and its canvas) as it moves into view.
               const near = [first - 2, first - 1, first + 2, first + 3].filter((n) => n >= 1 && n <= pageCount);
               return (
-                <div className="flex items-center justify-center gap-1 min-h-full">
+                <div className="flex items-center justify-center gap-[22px] min-h-full w-max min-w-full">
                   <button
                     type="button"
                     data-inline
@@ -141,9 +149,12 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
+                  <div className="book-edges relative isolate">
+                  <BookTabs annotations={annotations} first={first} pageCount={pageCount} bookRef={bookRef} scale={scale} {...tabs} />
                   <div ref={bookRef} className="spread-book relative flex items-start" style={{ marginInline: 0 }}>
-                    {[...near.filter((n) => n < first), ...pair, ...near.filter((n) => n > first)].map((n) => renderPage(n, !pair.includes(n)))}
+                    {[...near.filter((n) => n < first), ...pair, ...near.filter((n) => n > first)].map((n) => renderPage(n, undefined, !pair.includes(n)))}
                     {pair.length === 2 && <div className="spread-gutter" aria-hidden />}
+                  </div>
                   </div>
                   <button
                     type="button"
@@ -164,11 +175,11 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
             // annotation surface; scrolling moves on through the document.
             if (viewMode === 'grid4' || viewMode === 'grid6') {
               return (
-                <div className={`grid gap-5 justify-center items-start ${viewMode === 'grid6' ? 'grid-cols-[repeat(3,max-content)]' : 'grid-cols-[repeat(2,max-content)]'}`}>
+                <div className={`grid gap-7 justify-center items-start w-max min-w-full px-6 ${viewMode === 'grid6' ? 'grid-cols-[repeat(3,max-content)]' : 'grid-cols-[repeat(2,max-content)]'}`}>
                   {pageNumbers.map((n) => (
                     // An overview: clicking a page opens it at reading size, one page in view.
-                    <div key={n} className="relative">
-                      {renderPage(n)}
+                    <div key={n} className="relative isolate">
+                      {renderPage(n, 'grid')}
                       <button
                         type="button"
                         onClick={() => openPage(n)}
@@ -186,17 +197,17 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
               const pairs: number[][] = [];
               for (let i = 0; i < pageNumbers.length; i += 2) pairs.push(pageNumbers.slice(i, i + 2));
               return (
-                <div className="space-y-5">
+                <div className="space-y-5 isolate">
                   {pairs.map((pair) => (
                     <div key={pair[0]} className="flex flex-wrap items-start justify-center gap-5">
-                      {pair.map((n) => renderPage(n))}
+                      {pair.map((n) => renderPage(n, 'pair'))}
                     </div>
                   ))}
                 </div>
               );
             }
 
-            return <div className="space-y-5">{pageNumbers.map((n) => renderPage(n))}</div>;
+            return <div className="space-y-5 isolate w-max min-w-full px-6">{pageNumbers.map((n) => renderPage(n, 'page'))}</div>;
           })()}
         </div>
 

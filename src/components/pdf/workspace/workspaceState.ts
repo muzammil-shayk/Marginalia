@@ -69,6 +69,9 @@ export interface WorkspaceView {
   restoredPageRef: React.RefObject<string | null>;
   layoutSettled: boolean;
   setLayoutSettled: SetState<boolean>;
+  /** Margin notes drawn on the pages. Hiding them changes only what is drawn. */
+  showNotes: boolean;
+  setShowNotes: SetState<boolean>;
 }
 
 /** Loading, saving, exporting, failures, the file URL, and which side panels are showing. */
@@ -104,6 +107,7 @@ export function useWorkspaceState(docId: string, focus: AnnotationFocus | undefi
   /** Guards the one-time restore of the last page read, the same way `fittedRef` guards zoom. */
   const restoredPageRef = useRef<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [showNotes, setShowNotes] = useState(true);
   /** The furthest page on screen: the last of the shown row, or of the pair (progress only). */
   const [reached, setReached] = useState(1);
   // How far through the PDF the reader has got (page of pages), saved debounced by the hook.
@@ -212,7 +216,7 @@ export function useWorkspaceState(docId: string, focus: AnnotationFocus | undefi
   };
   const view: WorkspaceView = {
     scrollRef, pdf, setPdf, pageCount, scale, setScale, viewMode, setViewMode, currentPage, setCurrentPage, setReached,
-    fittedRef, restoredPageRef, layoutSettled, setLayoutSettled
+    fittedRef, restoredPageRef, layoutSettled, setLayoutSettled, showNotes, setShowNotes
   };
   const status: WorkspaceStatus = {
     fileUrl, setFileVersion, loadError, setLoadError, failure, setFailure, saveState, setSaveState,

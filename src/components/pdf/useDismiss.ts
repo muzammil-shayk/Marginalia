@@ -12,7 +12,7 @@
  * menus stranded over the page while it was being marked up.
  */
 
-import { RefObject, useEffect } from 'react';
+import { RefObject, useEffect, useRef } from 'react';
 
 export function useDismiss(
   ref: RefObject<HTMLElement | null>,
@@ -29,6 +29,10 @@ export function useDismiss(
    */
   ignoreSelector?: string
 ): void {
+  // Read through a ref, not listened to anew on every render: a render between two listeners of one
+  // key press would take this one off before its turn, and Escape would do nothing.
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
   useEffect(() => {
     if (!isOpen) return;
 
@@ -42,10 +46,10 @@ export function useDismiss(
       ) {
         return;
       }
-      onDismiss();
+      dismiss.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss();
+      if (e.key === 'Escape') dismiss.current();
     };
 
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -54,5 +58,5 @@ export function useDismiss(
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKey);
     };
-  }, [ref, isOpen, onDismiss, ignoreSelector]);
+  }, [ref, isOpen, ignoreSelector]);
 }

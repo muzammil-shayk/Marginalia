@@ -94,6 +94,7 @@ export {
   CornersOut as Maximize2,
   CornersIn as Minimize2,
   FrameCorners as FitPage,
+  ArrowsOutLineHorizontal as FitWidth,
   // Phosphor has no left/right panel pair, so the sidebar glyph carries all four. Which side it
   // belongs to is already obvious from where the button sits.
   SidebarSimple as PanelLeftOpen,
@@ -101,6 +102,12 @@ export {
   SidebarSimple as PanelRightClose,
   SquareHalf as PanelTop,
   SquareHalfBottom as PanelBottom,
+
+  // ── Sound ──
+  SpeakerHigh as Sound,
+  SpeakerSlash as SoundOff,
+  Play,
+  Stop,
 
   // ── Status and meaning ──
   CircleNotch as Loader2,

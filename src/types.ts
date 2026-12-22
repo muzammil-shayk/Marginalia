@@ -49,6 +49,17 @@ export interface StickyNote {
   end?: number;
 }
 
+/** A background sound (see src/audio). */
+export type AmbientSound = 'rain' | 'fan' | 'stream' | 'white' | 'pink' | 'brown';
+/** The sounds that come in more than one version; the reader picks one of each. */
+export type VariantKind = 'rain' | 'white' | 'pink' | 'brown' | 'pageTurn';
+export type ReadingMode = 'normal' | 'focus';
+/** The sound and volume (0-1) chosen for one reading mode. Choosing never starts it playing. */
+export interface AmbienceChoice {
+  kind: AmbientSound;
+  volume: number;
+}
+
 /**
  * Preferences for this installation, stored on the machine.
  *
@@ -105,6 +116,12 @@ export interface UserSettings {
   poetry?: Record<string, PoetryPrefs>;
   /** Motifs the reader traces across My Collections: a name and the words that stand for it. */
   motifs?: Motif[];
+  /** The paper sound when a leaf turns in the 2-page view. */
+  pageTurnSound?: boolean;
+  /** Background sound per reading mode. A mode with no entry has never had one chosen. */
+  ambience?: Partial<Record<ReadingMode, AmbienceChoice>>;
+  /** Chosen version per sound, such as { rain: 'rain-3' }. */
+  soundVariants?: Partial<Record<VariantKind, string>>;
 }
 
 /** One document's poetry view: numbering, rhyme marks, and the metre the reader names. */
@@ -127,6 +144,8 @@ export interface Motif {
 /** Where the reader is sent inside a text document: a passage to show, and words to paint there. */
 export interface ReaderJump {
   paragraphIndex: number;
+  /** The mark to open at (a paper tab on the shelf's desk). */
+  markId?: string;
   /** Words painted wherever they occur (a traced motif). */
   terms?: string[];
   label?: string;

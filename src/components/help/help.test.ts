@@ -156,7 +156,7 @@ const TAUGHT: Record<string, string[]> = {
   highlight: ['H', 'tab'],
   edits: ['U', 'S', 'underline', 'strike out'],
   selection: ['highlight', 'underline', 'strike out', 'react', 'sticky note', 'tag button', 'terminology colour', 'Settings', 'My Margins Tracker'],
-  themes: ['1', '9', 'Tagging as', 'New theme', 'several themes', 'small dot', 'rename', 'recolour', 'delete', 'Settings'],
+  themes: ['1', '9', 'theme in the toolbar', 'New theme', 'several themes', 'small dot', 'rename', 'recolour', 'delete', 'Settings'],
   scans: ['A', 'figure', 'table', 'scanned page', 'on your own computer', 'whole document', 'Find', 'English', 'clears what was read'],
   handwriting: ['P', 'thickness', 'dashed', 'dotted', 'Freehand arrow', 'Hand', 'size, bold, italic, alignment and colour'],
   shapes: ['Rectangle', 'Ellipse', 'Arrow', 'Line', 'Bracket', 'left or the right', 'thickness', 'dashed'],

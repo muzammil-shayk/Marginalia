@@ -72,7 +72,6 @@ export const SettingsReading: React.FC<{ onUpdateSettings: Update; settings: Use
         className="field"
       />
     </div>
-    {/* Sound (page turns, background sound) goes here: one `.set-row` each, like the rows above. */}
   </section>
 );
 

@@ -1,17 +1,17 @@
 /**
- * The annotation toolbar: tools, per-tool style menus, undo, the theme picker, zoom and paging.
+ * The annotation toolbar: tools, their style, undo, the theme picker, paging, pages in view and zoom.
  *
  * The colour picker is the theme picker. Choosing "Questions" sets both the colour and the theme
  * every new mark is filed under, so colour-coding is a consequence of marking rather than a step
  * afterwards — this is the whole reason for owning the annotation model.
  *
- * Each tool's chip opens the full set of options for that tool — colour, thickness, dash pattern,
- * and whatever else its kind has. The same controls appear in the properties strip beside a
+ * Style opens the full set of options for the tool in hand — colour, thickness, dash pattern, and
+ * whatever else its kind has. The same controls appear in the properties strip beside a
  * selected mark, so what is set BEFORE drawing and what is changed AFTER are never two different
  * vocabularies.
  */
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   MousePointer2,
   Highlighter,
@@ -29,16 +29,13 @@ import {
   Tag,
   EyeOff,
   Eraser,
-  Undo2,
-  Redo2,
   ZoomIn,
   ZoomOut,
-  Maximize2,
+  FitWidth,
   FitPage,
-  ChevronUp,
-  ChevronDown,
-  AreaSelect,
-  FilePlus2
+  ChevronLeft,
+  ChevronRight,
+  AreaSelect
 } from '../icons';
 import {
   BracketSide,
@@ -51,14 +48,14 @@ import {
   isStroked,
   isTextAnchored
 } from './annotationModel';
-import { DARK_SWATCH_RING, isInkOnDark, NEUTRAL_COLORS } from './StyleControls';
-import { type ArchiveRow } from '../MarksArchive';
+import { NEUTRAL_COLORS } from './StyleControls';
 import { UserSettings } from '../../types';
 import type { PdfViewMode } from '../../utils/documentStorage';
 import { HoverTooltip } from '../HoverTooltip';
-import { TOOL_HOTKEYS, themeShortcut, withShortcut } from './workspaceKeys';
-import { ToolChip } from './toolbar/ToolChip';
-import { MoreMenu, ExportMenu } from './toolbar/toolbarMenus';
+import { BarButton, BarMenu, BarPanel, Caret, ThemeButton, ToolButton, UndoRedo, useBarWidth } from '../ReadingBar';
+import type { ThemeStore } from '../themeStore';
+import { TOOL_HOTKEYS, withShortcut } from './workspaceKeys';
+import { ToolStyle } from './toolbar/ToolStyle';
 
 export { NEUTRAL_COLORS, WEIGHT_STEPS } from './StyleControls';
 
@@ -69,8 +66,9 @@ interface PdfToolbarProps {
   /** True while text is selected, so the text tools can advertise that they will act on it. */
   hasSelection: boolean;
   settings: UserSettings;
-  activeThemeId: string | null;
+  activeThemeIds: string[];
   onThemeChange: (themeId: string | null) => void;
+  themeStore?: ThemeStore;
   /** A colour per tool, so highlighting yellow and underlining red do not fight each other. */
   toolColors: Record<string, string>;
   onToolColorChange: (tool: string, color: string) => void;
@@ -117,24 +115,9 @@ interface PdfToolbarProps {
   currentPage: number;
   pageCount: number;
   onStepPage: (step: 1 | -1) => void;
+  onGoToPage: (page: number) => void;
   viewMode: PdfViewMode;
   onViewModeChange: (mode: PdfViewMode) => void;
-  onInsertPage: () => void;
-  markCount: number;
-  onExport: () => void;
-  isExporting: boolean;
-  /** Markdown, JSON, commonplace book, import and restore (see `MarksArchive`), under Export. */
-  archiveRows?: ArchiveRow[];
-  /**
-   * The side-panel toggles, rendered at the end of this row.
-   *
-   * They used to live in the title bar above, which on the desktop build is also the window's
-   * drag handle and its traffic-light corner — a cramped strip that is not where any of the
-   * document's other controls are. They belong with the rest of the tools.
-   */
-  panelControls?: React.ReactNode;
-  /** Tighten the row's spacing, for when the expanded sidebar has taken its width. */
-  compact?: boolean;
   isDark?: boolean;
 }
 
@@ -177,74 +160,69 @@ export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType;
 ];
 
 
-/** Zoom stops, so the buttons step through predictable sizes rather than drifting by a factor. */
-/**
- * How this platform writes the undo shortcut.
- *
- * The tooltips said ⌘Z everywhere, including on Windows, where the key is Ctrl and the symbol
- * means nothing. The keyboard handler already accepts either modifier; only the label was wrong.
- */
-const IS_APPLE =
-  typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-const MODIFIER = IS_APPLE ? '⌘' : 'Ctrl+';
-const SHIFT_MODIFIER = IS_APPLE ? '⇧⌘' : 'Ctrl+Shift+';
+/** The tools always in the row; the others are one press away under "More tools", grouped by what they do. */
+const MAIN_TOOLS: PdfTool[] = ['select', 'highlight', 'underline', 'note', 'ink', 'erase'];
+const EXTRA_TOOLS: [string, PdfTool[]][] = [
+  ['Mark text', ['area', 'strikeout', 'terminology']],
+  ['Draw', ['inkArrow', 'rect', 'ellipse', 'arrow', 'line', 'bracket']],
+  ['Write', ['text']],
+  ['Hide', ['mask']]
+];
+const TOOL_BY_ID = new Map(TOOL_GROUPS.flat().map((t) => [t.id, t]));
 
+const VIEWS = [
+  { mode: 'single', n: '1', label: '1 page' },
+  { mode: 'spread', n: '2', label: '2 pages, as a book (← → or swipe to turn)' },
+  { mode: 'grid4', n: '4', label: '4 pages (2×2)' },
+  { mode: 'grid6', n: '6', label: '6 pages (3×2)' }
+] as const;
+
+/** Zoom stops, so the buttons step through predictable sizes rather than drifting by a factor. */
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5];
 
-export const PdfToolbar: React.FC<PdfToolbarProps> = ({
-  tool,
-  onToolChange,
-  hasSelection,
-  settings,
-  activeThemeId,
-  onThemeChange,
-  toolColors,
-  onToolColorChange,
-  toolWeights,
-  onToolWeightChange,
-  toolStrokeStyles,
-  onToolStrokeStyleChange,
-  noteStyle,
-  onNoteStyleChange,
-  bracketSide,
-  onBracketSideChange,
-  maskMode,
-  onMaskModeChange,
-  textSize,
-  onTextSizeChange,
-  textAlign,
-  onTextAlignChange,
-  textFont,
-  onTextFontChange,
-  textBold,
-  onTextBoldChange,
-  textItalic,
-  onTextItalicChange,
-  openSubmenuFor,
-  onSubmenuOpenChange,
-  onSubmenuOpened,
-  onUndo,
-  onRedo,
-  canUndo,
-  canRedo,
-  scale,
-  onScaleChange,
-  onFitWidth,
-  onFitPage,
-  currentPage,
-  pageCount,
-  onStepPage,
-  viewMode,
-  onViewModeChange,
-  onInsertPage,
-  markCount,
-  onExport,
-  isExporting,
-  archiveRows,
-  panelControls,
-  compact = false,
-  isDark = false
-}) => {
+/** ‹ page of N ›: a number typed into the box and Enter goes there. */
+const PageNav: React.FC<{ page: number; count: number; onStep: (step: 1 | -1) => void; onGoTo: (page: number) => void }> = ({ page, count, onStep, onGoTo }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const n = Math.round(Number(draft));
+    if (draft?.trim() && Number.isFinite(n) && count) {
+      const to = Math.max(1, Math.min(count, n));
+      if (to !== page) onGoTo(to);
+    }
+    setDraft(null);
+  };
+  return (
+    <span className="page-nav">
+      <BarButton icon={ChevronLeft} tip="Previous page" disabled={page <= 1} onClick={() => onStep(-1)} />
+      <input
+        inputMode="numeric"
+        aria-label={`Page, of ${count}`}
+        value={draft ?? page}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit();
+            e.currentTarget.blur();
+          }
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setDraft(null);
+          }
+        }}
+      />
+      <span>of {count || '—'}</span>
+      <BarButton icon={ChevronRight} tip="Next page" disabled={page >= count} onClick={() => onStep(1)} />
+    </span>
+  );
+};
+
+export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
+  const { tool, onToolChange, hasSelection, settings, activeThemeIds, onThemeChange, themeStore, toolColors, onToolColorChange, toolWeights, onToolWeightChange, toolStrokeStyles, onToolStrokeStyleChange, openSubmenuFor, onSubmenuOpenChange, onSubmenuOpened } = props;
+  const { onUndo, onRedo, canUndo, canRedo, scale, onScaleChange, onFitWidth, onFitPage, currentPage, pageCount, onStepPage, onGoToPage, viewMode, onViewModeChange, isDark = false } = props;
+  const { ref, folded, tight } = useBarWidth();
+
   const stepZoom = (direction: 1 | -1) => {
     // Stepping out goes to the nearest step BELOW the current scale, stepping in to the nearest
     // ABOVE. Both used the first step at-or-above, so from a fit-to-width scale under the
@@ -259,392 +237,176 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = ({
     onScaleChange(above ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
   };
 
-  // Scrolls the newly active theme into view whenever it changes — not just when the reader drags
-  // the strip themselves. A theme picked from elsewhere (the selection popover, a retag) should
-  // still bring itself into view here rather than leaving the reader to go hunt for it.
-  const themeStripRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!activeThemeId) return;
-    const el = themeStripRef.current?.querySelector<HTMLElement>(`[data-theme-id="${activeThemeId}"]`);
-    el?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
-  }, [activeThemeId]);
+  // One of the other tools keeps a place in the row: the one last used.
+  const [extra, setExtra] = useState<PdfTool>('area');
+  if (tool !== extra && !MAIN_TOOLS.includes(tool)) setExtra(tool);
 
-  const viewControls = (
-    <>
-          <div className="flex items-center gap-0.5">
-            <HoverTooltip label="Previous page">
-              <button
-                type="button"
-                onClick={() => onStepPage(-1)}
-                aria-label="Previous page"
-                disabled={currentPage <= 1}
-                className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-              >
-                <ChevronUp className="w-4 h-4" />
-              </button>
-            </HoverTooltip>
-            <span className="text-[12px] tabular-nums text-stone-600 dark:text-stone-400 px-1 select-none">
-              {currentPage} / {pageCount || '—'}
-            </span>
-            <HoverTooltip label="Next page">
-              <button
-                type="button"
-                onClick={() => onStepPage(1)}
-                aria-label="Next page"
-                disabled={currentPage >= pageCount}
-                className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
-            </HoverTooltip>
-          </div>
+  // The tool whose options are asked for, which may be about to be armed; else the one in hand.
+  const styled = (openSubmenuFor ?? tool) as PdfTool;
+  const strokes = isStroked(styled as never);
+  // Terminology has nothing to set here: its colour lives in Settings.
+  const hasStyle = !['select', 'erase', 'terminology'].includes(styled);
 
-          <div className={`w-px h-6 mx-0.5 ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-
-          <div className="flex items-center gap-0.5">
-            <HoverTooltip label="Zoom out">
-              <button type="button" onClick={() => stepZoom(-1)} aria-label="Zoom out" className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer">
-                <ZoomOut className="w-4 h-4" />
-              </button>
-            </HoverTooltip>
-            <span className="text-[12px] tabular-nums text-stone-600 dark:text-stone-400 w-11 text-center select-none">
-              {Math.round(scale * 100)}%
-            </span>
-            <HoverTooltip label="Zoom in">
-              <button type="button" onClick={() => stepZoom(1)} aria-label="Zoom in" className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer">
-                <ZoomIn className="w-4 h-4" />
-              </button>
-            </HoverTooltip>
-            <HoverTooltip label="Fit to width">
-              <button type="button" onClick={onFitWidth} aria-label="Fit to width" className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer">
-                <Maximize2 className="w-4 h-4" />
-              </button>
-            </HoverTooltip>
-            {onFitPage && (
-              <HoverTooltip label="Fit page">
-                <button type="button" onClick={onFitPage} aria-label="Fit page" className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer">
-                  <FitPage className="w-4 h-4" />
-                </button>
-              </HoverTooltip>
-            )}
-          </div>
-
-          <div className={`w-px h-6 mx-0.5 ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-
-          {/* Pages in view: 1, a 2-page spread (turns like a book), or 4 / 6 zoomed out. */}
-          <div role="radiogroup" aria-label="Pages in view" className={`flex items-center rounded-lg p-0.5 ${isDark ? 'bg-stone-800/60' : 'bg-stone-100'}`}>
-            {(
-              [
-                { mode: 'single', n: '1', label: '1 page' },
-                { mode: 'spread', n: '2', label: '2 pages, as a book (← → or swipe to turn)' },
-                { mode: 'grid4', n: '4', label: '4 pages (2×2)' },
-                { mode: 'grid6', n: '6', label: '6 pages (3×2)' }
-              ] as const
-            ).map((o) => (
-              <HoverTooltip key={o.mode} label={o.label}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={viewMode === o.mode}
-                  aria-label={o.label}
-                  onClick={() => onViewModeChange(o.mode)}
-                  className={`min-w-6 h-6 px-1 rounded-md text-[11.5px] font-spine cursor-pointer ${
-                    viewMode === o.mode
-                      ? 'bg-accent text-on-accent shadow-xs'
-                      : isDark
-                        ? 'text-stone-400 hover:text-stone-200'
-                        : 'text-muted hover:text-stone-800'
-                  }`}
-                >
-                  {o.n}
-                </button>
-              </HoverTooltip>
-            ))}
-          </div>
-
-          <HoverTooltip label="Insert or delete a page">
-            <button
-              type="button"
-              onClick={onInsertPage}
-              aria-label="Insert or delete a page"
-              className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-            >
-              <FilePlus2 className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-
-    </>
+  const views = (
+    <span className="seg" role="radiogroup" aria-label="Pages in view">
+      {VIEWS.map((o) => (
+        <HoverTooltip key={o.mode} label={o.label}>
+          <button type="button" role="radio" aria-checked={viewMode === o.mode} aria-label={o.label} onClick={() => onViewModeChange(o.mode)}>
+            {o.n}
+          </button>
+        </HoverTooltip>
+      ))}
+    </span>
+  );
+  const zoom = (
+    <span className="zoom">
+      <BarButton icon={ZoomOut} tip="Zoom out" onClick={() => stepZoom(-1)} />
+      <output>{Math.round(scale * 100)}%</output>
+      <BarButton icon={ZoomIn} tip="Zoom in" onClick={() => stepZoom(1)} />
+      <BarButton icon={FitWidth} tip="Fit to width" onClick={onFitWidth} />
+      {onFitPage && <BarButton icon={FitPage} tip="Fit page" onClick={onFitPage} />}
+    </span>
   );
 
-  /**
-   * Folding the view controls into "More": when the row's natural width is wider than the row,
-   * measured with the controls inline (and remembered, so the row unfolds once it fits again).
-   */
-  const rowRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<HTMLDivElement>(null);
-  const [foldView, setFoldView] = useState(false);
-  /** Still too narrow once folded (the 900 px minimum window, a panel open): the row wraps. */
-  const [wrapRow, setWrapRow] = useState(false);
-  const inlineWidth = useRef(0);
-  const foldedWidth = useRef(0);
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    if (!row) return;
-    const check = () => {
-      if (!foldView) inlineWidth.current = row.scrollWidth;
-      else if (!wrapRow) foldedWidth.current = row.scrollWidth;
-      const fold = row.clientWidth < inlineWidth.current - 1;
-      const wrap = fold && row.clientWidth < foldedWidth.current - 1;
-      if (fold !== foldView) setFoldView(fold);
-      if (wrap !== wrapRow) setWrapRow(wrap);
-    };
-    check();
-    const observer = new ResizeObserver(check);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, [foldView, wrapRow, panelControls, markCount]);
-
   return (
-    <div
-      className={`flex flex-col shrink-0 border-b ${
-        isDark ? 'bg-night-2 border-stone-800' : 'bg-white border-stone-200'
-      }`}
-    >
-      {/* Tools, undo, zoom and pages */}
-      {/*
-        One row, always.
-        
-        It used to wrap, which on a narrow window dropped the last controls onto a second line —
-        a toolbar that changes height as the window resizes, and buttons that move out from under
-        the cursor. Scrolling sideways keeps the row one row: the tools nearest the left are the
-        ones reached most, and nothing is ever hidden without a way to reach it.
-      */}
-      <div
-        ref={rowRef}
-        className={`flex items-center ${wrapRow ? 'flex-wrap gap-y-1.5' : 'flex-nowrap'} py-2 overflow-x-auto hide-scrollbar [&>*]:shrink-0 ${
-          compact ? 'gap-0.5 px-2' : 'gap-1 px-3'
-        }`}
-      >
-        {TOOL_GROUPS.map((group, groupIndex) => (
-          <React.Fragment key={groupIndex}>
-            {groupIndex > 0 && (
-              <div className={`w-px h-6 ${compact ? 'mx-0.5' : 'mx-1'} ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-            )}
-            {group.map(({ id, label, icon: Icon, hint }) => {
-              const isActive = tool === id;
-              // A text tool with text already selected will act on that selection right now, so
-              // it says so rather than describing what happens after the next drag.
-              const actsNow = hasSelection && isTextAnchored(id);
-              // Only tools that actually draw carry a style chip. Terminology has nothing to
-              // configure here either — its colour lives in Settings → Terminology, not per-tool.
-              const hasChip = id !== 'erase' && id !== 'select' && id !== 'terminology';
-              // Everything drawn with a stroke gets a thickness and a dash pattern. Highlight is
-              // the exception: it fills the line box rather than stroking, so it has neither.
-              const strokes = isStroked(id as never);
-              return (
-                <div key={id} className="flex flex-col items-center gap-0.5">
-                  <HoverTooltip label={withShortcut(actsNow ? `${label} the selected text` : hint, TOOL_HOTKEYS[id])}>
-                    <button
-                      type="button"
-                      // Pressing a button moves focus, which would clear the text selection before
-                      // the click handler ever ran. Suppressing the default keeps the selection
-                      // alive — and visible — so tapping the tool can apply to it.
-                      onMouseDown={(e) => e.preventDefault()}
-                      data-mark-tool
-                      onClick={() => onToolChange(id)}
-                      aria-label={withShortcut(label, TOOL_HOTKEYS[id])}
-                      aria-keyshortcuts={TOOL_HOTKEYS[id]}
-                      aria-pressed={isActive}
-                      className={`${compact ? 'p-1.5' : 'p-2'} rounded-lg transition-all cursor-pointer ${
-                        isActive
-                          ? 'bg-accent text-on-accent shadow-xs'
-                          : actsNow
-                            ? 'text-gold dark:text-gold bg-gold/10 ring-1 ring-gold/40'
-                            : isDark
-                              ? 'text-stone-400 hover:bg-stone-800 hover:text-stone-200'
-                              : 'text-muted hover:bg-stone-100 hover:text-stone-800'
-                      }`}
-                    >
-                      {/* Selected tools thicken as well as change colour. A single-weight icon
-                          set could only recolour; this is what Phosphor's weights are for, and it
-                          reads at a glance without another chip on an already busy row. */}
-                      <Icon className="w-4 h-4" weight={isActive ? 'fill' : 'regular'} />
-                    </button>
-                  </HoverTooltip>
-                  {hasChip ? (
-                    <ToolChip
-                      color={toolColors[id] ?? NEUTRAL_COLORS[0]}
-                      themes={settings.activeThemes}
-                      customColors={settings.customColors}
-                      onColorChange={(c, themeId) => {
-                        onToolColorChange(id, c);
-                        // Picking a theme's own swatch here should be indistinguishable from
-                        // picking that theme in the strip below — both set what this tool draws
-                        // AND what new marks get filed under, so a mark made right after never
-                        // ends up coloured like one theme while tagged as another.
-                        if (themeId) onThemeChange(themeId);
-                      }}
-                      isDark={isDark}
-                      label={label}
-                      weight={strokes ? toolWeights[id] : undefined}
-                      onWeightChange={strokes ? (w) => onToolWeightChange(id, w) : undefined}
-                      strokeStyle={strokes ? toolStrokeStyles[id] : undefined}
-                      onStrokeStyleChange={strokes ? (s) => onToolStrokeStyleChange(id, s) : undefined}
-                      noteStyle={id === 'note' ? noteStyle : undefined}
-                      onNoteStyleChange={id === 'note' ? onNoteStyleChange : undefined}
-                      bracketSide={id === 'bracket' ? bracketSide : undefined}
-                      onBracketSideChange={id === 'bracket' ? onBracketSideChange : undefined}
-                      maskMode={id === 'mask' ? maskMode : undefined}
-                      onMaskModeChange={id === 'mask' ? onMaskModeChange : undefined}
-                      textSize={id === 'text' ? textSize : undefined}
-                      onTextSizeChange={id === 'text' ? onTextSizeChange : undefined}
-                      textAlign={id === 'text' ? textAlign : undefined}
-                      onTextAlignChange={id === 'text' ? onTextAlignChange : undefined}
-                      textFont={id === 'text' ? textFont : undefined}
-                      onTextFontChange={id === 'text' ? onTextFontChange : undefined}
-                      textBold={id === 'text' ? textBold : undefined}
-                      onTextBoldChange={id === 'text' ? onTextBoldChange : undefined}
-                      textItalic={id === 'text' ? textItalic : undefined}
-                      onTextItalicChange={id === 'text' ? onTextItalicChange : undefined}
-                      forceOpen={openSubmenuFor === id}
-                      onOpenChange={(isOpen) => onSubmenuOpenChange?.(id, isOpen)}
-                      onForceHandled={onSubmenuOpened}
-                    />
-                  ) : (
-                    <span className="h-2.5" />
-                  )}
-                </div>
-              );
-            })}
-          </React.Fragment>
-        ))}
-
-        <div className={`w-px h-6 mx-0.5 ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-
-        {/* Undo and redo. Every edit goes through one history, so this covers drawing, moving,
-            restyling, erasing and writing alike — not just the drawing tools. */}
-        <div className="flex items-center gap-0.5">
-          <HoverTooltip label={`Undo (${MODIFIER}Z)`}>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onUndo}
-              disabled={!canUndo}
-              aria-label="Undo"
-              className="p-2 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-800 dark:hover:text-stone-200 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip label={`Redo (${SHIFT_MODIFIER}Z)`}>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onRedo}
-              disabled={!canRedo}
-              aria-label="Redo"
-              className="p-2 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-800 dark:hover:text-stone-200 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-            >
-              <Redo2 className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-        </div>
-
-        <div className="flex-1" />
-
-        {/* Pages, zoom, pages in view and insert page: in the row when it has room, else behind
-            "More", so Export, Find, Marks and Focus never slide off the right edge. */}
-        {foldView ? (
-          <MoreMenu isDark={isDark}>{viewControls}</MoreMenu>
-        ) : (
-          <div ref={viewRef} className="flex items-center gap-1">
-            {viewControls}
-          </div>
-        )}
-
-        <div className={`w-px h-6 mx-0.5 ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-
-        <ExportMenu onExport={onExport} isExporting={isExporting} rows={archiveRows} isDark={isDark} />
-
-        {markCount > 0 && (
-          <HoverTooltip label="Marks saved on this computer">
-          <span className="text-[11px] font-semibold px-2 py-1 rounded-full bg-gold/10 text-gold dark:text-gold select-none">
-            {markCount}
-          </span>
-          </HoverTooltip>
-        )}
-
-        {panelControls && (
+    <div ref={ref} className="r-tools" role="group" aria-label="Marking tools and view" data-tight={tight || undefined}>
+      {[...MAIN_TOOLS, extra].map((id) => {
+        const { label, icon, hint } = TOOL_BY_ID.get(id)!;
+        // A text tool with text already selected will act on that selection right now, so it says so.
+        return <ToolButton key={id} id={id} label={label} hint={hint} icon={icon} active={tool === id} acts={hasSelection && isTextAnchored(id)} onTap={() => onToolChange(id)} />;
+      })}
+      <BarMenu
+        label="More tools"
+        button={
           <>
-            <div className={`w-px h-6 mx-0.5 ${isDark ? 'bg-stone-800' : 'bg-stone-200'}`} />
-            {panelControls}
+            <span>
+              More<span className="wide-label"> tools</span>
+            </span>
+            <Caret />
           </>
-        )}
-        {/* A little air after the last control, so it is not flush against the window edge when
-            the row is scrolled to its end. */}
-        <span aria-hidden className="w-1" />
-      </div>
-
-      {/* Themes. The per-tool chips above set style; this row sets which theme a new mark is
-          FILED under, and as a convenience recolours the current tool to match. Scrolls
-          horizontally with snap points, rather than wrapping across lines, once there are more
-          themes than fit — a name beside every dot is worth the width; the row just stops
-          claiming a second line of the toolbar to fit them all at once. */}
-      <div
-        ref={themeStripRef}
-        className={`chip-strip flex items-center gap-1.5 px-3 py-2 border-t text-[11.5px] overflow-x-auto snap-x snap-mandatory scroll-smooth ${
-          isDark ? 'border-stone-800' : 'border-stone-100'
-        }`}
+        }
       >
-        <span className="caps caps-sm text-muted mr-1 shrink-0">
-          Theme
-        </span>
-
-        {settings.activeThemes.map((theme, i) => {
-          const isActive = activeThemeId === theme.id;
-          return (
-            <button
-              key={theme.id}
-              data-theme-id={theme.id}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onThemeChange(theme.id);
-                if (tool !== 'erase' && tool !== 'select') onToolColorChange(tool, theme.color);
-              }}
-              title={withShortcut(`File new marks under "${theme.name}"`, themeShortcut(i))}
-              aria-keyshortcuts={themeShortcut(i)}
-              aria-pressed={isActive}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg font-medium transition-all cursor-pointer shrink-0 snap-start ${
-                isActive
-                  ? 'bg-stone-200/90 dark:bg-nav-active text-stone-900 dark:text-nav-active-fg dark:shadow-[inset_0_0_0_1px_var(--nav-active-ring)]'
-                  : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-nav-hover dark:hover:text-paper'
-              }`}
-            >
-              <span
-                className={`w-3 h-3 rounded-full border border-black/10 shrink-0 ${isInkOnDark(theme.color) ? DARK_SWATCH_RING : ''}`}
-                style={{ backgroundColor: theme.color }}
-              />
-              <span className="whitespace-nowrap">{theme.name}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onThemeChange(null)}
-          title="New marks are not filed under any theme"
-          aria-pressed={activeThemeId === null}
-          className={`px-2 py-1 rounded-lg font-medium transition-all cursor-pointer shrink-0 snap-start whitespace-nowrap ${
-            activeThemeId === null
-              ? 'bg-stone-200/90 dark:bg-nav-active text-stone-900 dark:text-nav-active-fg dark:shadow-[inset_0_0_0_1px_var(--nav-active-ring)]'
-              : 'text-muted dark:text-paper/70 hover:bg-stone-100 dark:hover:bg-nav-hover dark:hover:text-paper'
-          }`}
+        {(close) =>
+          EXTRA_TOOLS.map(([head, ids]) => (
+            <React.Fragment key={head}>
+              <div className="pop-head">{head}</div>
+              {ids.map((id) => {
+                const { label, icon: Icon, hint } = TOOL_BY_ID.get(id)!;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={tool === id}
+                    aria-label={withShortcut(label, TOOL_HOTKEYS[id])}
+                    aria-keyshortcuts={TOOL_HOTKEYS[id]}
+                    title={hint}
+                    data-mark-tool
+                    className="pop-row"
+                    onClick={() => {
+                      close();
+                      onToolChange(id);
+                    }}
+                  >
+                    <Icon />
+                    <span>{label}</span>
+                    <small>{TOOL_HOTKEYS[id]}</small>
+                  </button>
+                );
+              })}
+            </React.Fragment>
+          ))
+        }
+      </BarMenu>
+      <span aria-hidden className="r-sep" />
+      <ThemeButton
+        themes={settings.activeThemes}
+        activeIds={activeThemeIds}
+        store={themeStore}
+        isDark={isDark}
+        onPick={(id, color) => {
+          onThemeChange(id);
+          if (color && tool !== 'erase' && tool !== 'select') onToolColorChange(tool, color);
+        }}
+      />
+      <ToolStyle
+        disabled={!hasStyle}
+        color={toolColors[styled] ?? NEUTRAL_COLORS[0]}
+        themes={settings.activeThemes}
+        customColors={settings.customColors}
+        onColorChange={(c, themeId) => {
+          onToolColorChange(styled, c);
+          // A theme's own swatch picks the theme too, so a mark never wears one theme's colour while filed under another.
+          if (themeId) onThemeChange(themeId);
+        }}
+        label={TOOL_BY_ID.get(styled)?.label ?? ''}
+        weight={toolWeights[styled]}
+        onWeightChange={strokes ? (w) => onToolWeightChange(styled, w) : undefined}
+        strokeStyle={toolStrokeStyles[styled]}
+        onStrokeStyleChange={strokes ? (s) => onToolStrokeStyleChange(styled, s) : undefined}
+        noteStyle={props.noteStyle}
+        onNoteStyleChange={styled === 'note' ? props.onNoteStyleChange : undefined}
+        bracketSide={props.bracketSide}
+        onBracketSideChange={styled === 'bracket' ? props.onBracketSideChange : undefined}
+        maskMode={props.maskMode}
+        onMaskModeChange={styled === 'mask' ? props.onMaskModeChange : undefined}
+        text={
+          styled === 'text'
+            ? {
+                size: props.textSize,
+                onSize: props.onTextSizeChange,
+                align: props.textAlign,
+                onAlign: props.onTextAlignChange,
+                font: props.textFont,
+                onFont: props.onTextFontChange,
+                bold: props.textBold,
+                onBold: props.onTextBoldChange,
+                italic: props.textItalic,
+                onItalic: props.onTextItalicChange
+              }
+            : undefined
+        }
+        forceOpen={Boolean(openSubmenuFor) && hasStyle}
+        onOpenChange={(open) => onSubmenuOpenChange?.(styled, open)}
+        onForceHandled={onSubmenuOpened}
+      />
+      <span aria-hidden className="r-sep" />
+      <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={onUndo} redo={onRedo} />
+      <span className="r-gap" />
+      <PageNav page={currentPage} count={pageCount} onStep={onStepPage} onGoTo={onGoToPage} />
+      <span aria-hidden className="r-sep" />
+      {folded ? (
+        <BarPanel
+          label="View: pages in view and zoom"
+          panelLabel="Pages in view and zoom"
+          width={232}
+          className="btn"
+          button={
+            <>
+              View
+              <Caret />
+            </>
+          }
         >
-          Untagged
-        </button>
-      </div>
+          {() => (
+            <>
+              <div className="opt">
+                <span>Pages in view</span>
+                <div className="flex">{views}</div>
+              </div>
+              <div className="opt">
+                <span>Zoom</span>
+                <div className="flex">{zoom}</div>
+              </div>
+            </>
+          )}
+        </BarPanel>
+      ) : (
+        <>
+          {views}
+          {zoom}
+        </>
+      )}
     </div>
   );
 };

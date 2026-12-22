@@ -38,7 +38,7 @@ export const vars = (v: Record<string, string | number>) => v as React.CSSProper
 export const Flag: React.FC<{ t: ThemeId }> = ({ t }) => <span className="hc-flag" data-cut={THEMES[t].cut} style={hue(t)} />;
 
 /** A theme's paper tab, standing out past the edge of its page. */
-export const Tab: React.FC<{ t: ThemeId; out?: number }> = ({ t, out = 26 }) => (
+export const Tab: React.FC<{ t: ThemeId; out?: number }> = ({ t, out = 24 }) => (
   <span className="hc-tab" data-cut={THEMES[t].cut} style={{ ...hue(t), ...vars({ '--out': `${out}px` }) }}>
     <i />
   </span>

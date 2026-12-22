@@ -1,265 +1,151 @@
 /**
- * The reader's control bar (inside focus mode's sliding chrome): tabs, the poetry view, the text tools,
- * undo, Find, spread, the marks panel and focus mode, with the Find bar and the poetry panel under it
- * (moved verbatim from ReaderScreen).
+ * The text reader's two bars (inside focus mode's sliding chrome): the book, its views and menus, then
+ * the text tools; with the Find bar, the poetry panel and a trace's name under them.
  */
 
 import React from 'react';
-import {
-  StickyNote as StickyNoteIcon,
-  Plus,
-  Undo2,
-  Redo2,
-  PanelRightOpen,
-  Download,
-  BookOpen,
-  Maximize2,
-  Minimize2,
-  Search,
-  Feather,
-  Board as BoardIcon,
-  CollapseIcon
-} from '../icons';
-import { COLLAPSE_HOTKEY, type ReaderCollapse } from './useReaderCollapse';
+import { Board as BoardIcon, Feather, MousePointer2, Plus, Settings as SettingsIcon, StickyNote as StickyNoteIcon } from '../icons';
+import { type ReaderCollapse } from './useReaderCollapse';
 import { PoetryPanel } from '../PoetryView';
-import { FindBar, FIND_SHORTCUT } from '../FindBar';
-import { FocusChrome, FocusExit, FOCUS_HOTKEY } from '../FocusMode';
-import { UserSettings } from '../../types';
+import { FindBar } from '../FindBar';
+import { FocusChrome, FocusExit } from '../FocusMode';
+import { ReadingHead, ThemeButton, ToolButton, UndoRedo } from '../ReadingBar';
+import type { Screen, TransitionType, UserSettings } from '../../types';
 import { HoverTooltip } from '../HoverTooltip';
-import { TOOL_HOTKEYS, withShortcut } from '../pdf/workspaceKeys';
-import { plural } from '../../utils/plural';
-import { IS_APPLE, MODIFIER, SHIFT_MODIFIER, TEXT_TOOLS } from './readerParts';
+import { TEXT_TOOLS } from './readerParts';
 import type { ReaderDoc, ReaderPanels, ReaderPoetry, ReaderRefs, ReaderSelection, ReaderThemes } from './readerState';
 import type { ReaderMarkViews } from './useReaderMarkViews';
 import type { ReaderMarking } from './useReaderMarking';
 import type { ReaderLayout } from './useReaderLayout';
 import type { ReaderExtras } from './useReaderExtras';
-import { iconBtn, pillClass } from './readerParts';
 import type { PlainTextAnnotations } from '../../hooks/usePlainTextAnnotations';
 
 export interface ReaderControlBarProps {
   settings: UserSettings;
+  onNavigate: (screen: Screen, transition?: TransitionType) => void;
   isDark: boolean;
   focusMode: boolean;
   onToggleFocus: (() => void) | undefined;
   annotations: Pick<PlainTextAnnotations, 'canRedo' | 'canUndo' | 'redo' | 'undo' | 'selectedIds'>;
-  doc: Pick<ReaderDoc, 'docId'>;
-  themes: Pick<ReaderThemes, 'activeColor' | 'themeStore'>;
+  doc: Pick<ReaderDoc, 'displayTitle' | 'docId'>;
+  themes: Pick<ReaderThemes, 'activeThemeIds' | 'setActiveThemeId' | 'themeStore'>;
   panels: Pick<ReaderPanels, 'activeControlTab' | 'activeParagraphIndex' | 'handleSwitchTab' | 'isPanelOpen' | 'setIsPanelOpen' | 'setShowInlineNotes' | 'showInlineNotes'>;
   poetryView: Pick<ReaderPoetry, 'addProsodyThemes' | 'missingProsody' | 'poem' | 'poetry' | 'poetryOpen' | 'setPoetry' | 'setPoetryOpen'>;
   selection: Pick<ReaderSelection, 'pendingSelection' | 'tool'>;
   refs: Pick<ReaderRefs, 'controlBarRef'>;
-  markViews: Pick<ReaderMarkViews, 'noteHeads' | 'views'>;
+  markViews: Pick<ReaderMarkViews, 'views'>;
   marking: Pick<ReaderMarking, 'createParagraphNote' | 'handleToolTap'>;
   layout: Pick<ReaderLayout, 'spreadFits' | 'spreadOn' | 'spreadPref' | 'toggleSpread'>;
   extras: Pick<ReaderExtras, 'activeJump' | 'setActiveJump' | 'find'>;
   collapse: Pick<ReaderCollapse, 'on' | 'toggle'>;
 }
 
-export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, isDark, focusMode, onToggleFocus, annotations, doc, themes, panels, poetryView, selection, refs, markViews, marking, layout, extras, collapse }) => {
+export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, onNavigate, isDark, focusMode, onToggleFocus, annotations, doc, themes, panels, poetryView, selection, refs, markViews, marking, layout, extras, collapse }) => {
   const { canRedo, canUndo, redo, undo, selectedIds } = annotations;
-  const { docId } = doc;
-  const { activeColor, themeStore } = themes;
+  const { displayTitle, docId } = doc;
+  const { activeThemeIds, setActiveThemeId, themeStore } = themes;
   const { activeControlTab, activeParagraphIndex, handleSwitchTab, isPanelOpen, setIsPanelOpen, setShowInlineNotes, showInlineNotes } = panels;
   const { addProsodyThemes, missingProsody, poem, poetry, poetryOpen, setPoetry, setPoetryOpen } = poetryView;
   const { pendingSelection, tool } = selection;
-  const { controlBarRef } = refs;
-  const { noteHeads, views } = markViews;
   const { createParagraphNote, handleToolTap } = marking;
-  const { spreadFits, spreadOn, spreadPref, toggleSpread } = layout;
+  const { spreadFits, spreadPref, toggleSpread } = layout;
   const { activeJump, setActiveJump, find } = extras;
+  const acts = Boolean(pendingSelection?.length);
+  const row = (close: () => void, act: () => void) => ({ type: 'button' as const, className: 'pop-row', onClick: () => (close(), act()) });
   return (
   <>
-      {/* Reader control bar: tabs on the left, the PDF workspace's text tools, undo and the
-          notes panel on the right. Sticks under the header, so the tools stay in reach while
-          reading down a long document, and wraps to two rows on a phone rather than scrolling
-          undo and the notes panel out of sight. */}
-      <FocusChrome focus={focusMode} selecting={Boolean(pendingSelection?.length || selectedIds.length)}>
-      <div
-        ref={controlBarRef}
-        className={`sticky top-18 z-30 px-3 sm:px-6 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-[12px] w-full max-w-full ${
-          isDark ? 'bg-night-2 border-stone-800/80' : 'bg-stone-100 border-stone-200'
-        }`}
-      >
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            // Arriving from another tab switches to the text; pressing it again shows or hides
-            // the notes written in the margin.
-            onClick={() => {
-              if (activeControlTab === 'notes') setShowInlineNotes((shown) => !shown);
-              else handleSwitchTab('notes');
-            }}
-            aria-pressed={activeControlTab === 'notes' ? showInlineNotes : undefined}
-            className={pillClass(activeControlTab === 'notes')}
-            title={activeControlTab === 'notes' ? (showInlineNotes ? 'Hide margin notes' : 'Show margin notes') : 'Back to reading'}
-          >
-            <StickyNoteIcon className="w-4 h-4" />
-            {activeControlTab === 'notes' && (
-              <span className="font-spine whitespace-nowrap animate-in fade-in duration-150">
-                {/* Counts what it names, like the panel: marks always, notes only when there are some. */}
-                {plural(views.length, 'mark')}
-                {noteHeads.length > 0 && ` · ${plural(noteHeads.length, 'note')}`}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              handleSwitchTab('notes');
-              createParagraphNote(activeParagraphIndex ?? 0);
-            }}
-            className={pillClass(false)}
-            title="Add a note to the current paragraph"
-            aria-label="Add a note to the current paragraph"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-          <button
-            id="reader-bar-export-btn"
-            type="button"
-            onClick={() => handleSwitchTab('export')}
-            className={pillClass(activeControlTab === 'export')}
-            title="Export Notes"
-          >
-            <Download className="w-4 h-4" />
-            {activeControlTab === 'export' && <span className="whitespace-nowrap animate-in fade-in duration-150">Export Notes</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSwitchTab(activeControlTab === 'board' ? 'notes' : 'board')}
-            className={pillClass(activeControlTab === 'board')}
-            title="Excerpt board: arrange your marked passages side by side"
-            aria-pressed={activeControlTab === 'board'}
-          >
-            <BoardIcon className="w-4 h-4" />
-            {activeControlTab === 'board' && <span className="whitespace-nowrap animate-in fade-in duration-150">Excerpt board</span>}
-          </button>
-          {docId && (
-            <button
-              type="button"
-              onClick={() => setPoetryOpen((o) => !o)}
-              className={pillClass(poetry.on)}
-              title="Poetry view: line and couplet numbers, and rhymes"
-              aria-label="Poetry view"
-              aria-expanded={poetryOpen}
-            >
-              <Feather className="w-4 h-4" />
-              {poetry.on && <span className="whitespace-nowrap animate-in fade-in duration-150">Poem</span>}
+      <FocusChrome focus={focusMode} selecting={Boolean(acts || selectedIds.length)}>
+      {/* Stays at the top of the window, so the tools stay in reach down a long document. */}
+      <div ref={refs.controlBarRef} className="sticky top-0 z-40 w-full max-w-full">
+        <ReadingHead
+          title={displayTitle}
+          backId="reader-back-library-btn"
+          onBack={() => onNavigate('home', 'push_back')}
+          find={find}
+          collapse={collapse}
+          textAway={activeControlTab !== 'notes'}
+          focusMode={focusMode}
+          onToggleFocus={onToggleFocus}
+          marks={{ count: markViews.views.length, open: isPanelOpen, toggle: () => setIsPanelOpen((open) => !open) }}
+          exporter={
+            <button id="reader-bar-export-btn" type="button" className="btn" aria-pressed={activeControlTab === 'export'} onClick={() => handleSwitchTab(activeControlTab === 'export' ? 'notes' : 'export')}>
+              Export
             </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-0.5 shrink-0">
-          {TEXT_TOOLS.map(({ id, label, icon: Icon }) => {
-            const active = tool === id;
-            const color = id === 'terminology' ? settings.terminologyColor : activeColor;
-            const hint = pendingSelection?.length ? `${label} the selected text` : `Select text to ${label.toLowerCase()} it`;
-            return (
-              <HoverTooltip key={id} label={withShortcut(hint, TOOL_HOTKEYS[id as keyof typeof TOOL_HOTKEYS])}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  data-mark-tool
-                  onClick={() => handleToolTap(id)}
-                  aria-label={withShortcut(label, TOOL_HOTKEYS[id as keyof typeof TOOL_HOTKEYS])}
-                  aria-keyshortcuts={TOOL_HOTKEYS[id as keyof typeof TOOL_HOTKEYS]}
-                  aria-pressed={active}
-                  className={`p-2 rounded-lg cursor-pointer shrink-0 transition-colors ${
-                    active
-                      ? 'bg-nav-active text-nav-active-fg dark:shadow-[inset_0_0_0_1px_var(--nav-active-ring)]'
-                      : 'text-muted hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" style={{ color: isDark && color.toLowerCase() === '#000000' ? 'var(--color-paper)' : color }} />
-                </button>
-              </HoverTooltip>
-            );
-          })}
-          <span aria-hidden className={`w-px h-6 mx-1 ${isDark ? 'bg-stone-700' : 'bg-stone-300'}`} />
-          <HoverTooltip label={`Undo (${MODIFIER}Z)`}>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={undo} disabled={!canUndo} aria-label="Undo" className={iconBtn}>
-              <Undo2 className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip label={`Redo (${SHIFT_MODIFIER}Z)`}>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={redo} disabled={!canRedo} aria-label="Redo" className={iconBtn}>
-              <Redo2 className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-          <span aria-hidden className={`w-px h-6 mx-1 ${isDark ? 'bg-stone-700' : 'bg-stone-300'}`} />
-          <HoverTooltip label={`Find in document (${FIND_SHORTCUT})`}>
-            <button
-              type="button"
-              onClick={find.open ? find.close : find.openFind}
-              aria-label="Find in document"
-              aria-keyshortcuts={IS_APPLE ? 'Meta+F' : 'Control+F'}
-              aria-pressed={find.open}
-              disabled={activeControlTab !== 'notes'}
-              className={`${iconBtn} ${find.open ? 'text-gold dark:text-gold' : ''}`}
-            >
-              <Search className="w-4 h-4" />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip label={collapse.on ? `Show everything (${COLLAPSE_HOTKEY})` : `Collapse to marks (${COLLAPSE_HOTKEY})`}>
-            <button
-              type="button"
-              onClick={collapse.toggle}
-              aria-label="Collapse to marks"
-              aria-keyshortcuts={COLLAPSE_HOTKEY}
-              aria-pressed={collapse.on}
-              disabled={activeControlTab !== 'notes'}
-              className={`${iconBtn} ${collapse.on ? 'text-gold dark:text-gold' : ''}`}
-            >
-              <CollapseIcon className="w-4 h-4" weight={collapse.on ? 'bold' : 'regular'} />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip
-            label={
-              spreadPref && !spreadFits
-                ? 'Two-page spread (window too narrow, showing one page)'
-                : spreadPref
-                  ? 'Single page (scroll)'
-                  : 'Two-page spread (← → turn pages)'
-            }
-          >
-            <button
-              type="button"
-              onClick={toggleSpread}
-              aria-label="Two-page spread"
-              aria-pressed={spreadPref}
-              className={`${iconBtn} max-md:hidden ${spreadPref ? 'text-gold dark:text-gold' : ''}`}
-            >
-              <BookOpen className="w-4 h-4" weight={spreadOn ? 'fill' : 'regular'} />
-            </button>
-          </HoverTooltip>
-          <HoverTooltip label={isPanelOpen ? 'Hide marks panel' : 'Show marks panel'}>
-            <button
-              type="button"
-              onClick={() => setIsPanelOpen((open) => !open)}
-              aria-label={isPanelOpen ? 'Hide marks panel' : 'Show marks panel'}
-              aria-pressed={isPanelOpen}
-              className={`${iconBtn} ${isPanelOpen ? 'text-gold dark:text-gold' : ''}`}
-            >
-              <PanelRightOpen className="w-4 h-4" weight={isPanelOpen ? 'fill' : 'regular'} />
-            </button>
-          </HoverTooltip>
-          {onToggleFocus && (
-            <HoverTooltip label={focusMode ? `Leave focus mode (${FOCUS_HOTKEY} or Esc)` : `Focus mode (${FOCUS_HOTKEY})`}>
+          }
+          menu={(close) => (
+            <>
               <button
-                type="button"
-                onClick={onToggleFocus}
-                aria-label={focusMode ? `Leave focus mode (${FOCUS_HOTKEY})` : `Focus mode (${FOCUS_HOTKEY})`}
-                aria-keyshortcuts={FOCUS_HOTKEY}
-                aria-pressed={focusMode}
-                className={`${iconBtn} ${focusMode ? 'text-gold dark:text-gold' : ''}`}
+                role="menuitem"
+                {...row(close, () => {
+                  handleSwitchTab('notes');
+                  createParagraphNote(activeParagraphIndex ?? 0);
+                })}
               >
-                {focusMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <Plus />
+                <span>Add a note to this paragraph</span>
+              </button>
+              <button
+                role="menuitemcheckbox"
+                aria-checked={showInlineNotes}
+                {...row(close, () => {
+                  if (activeControlTab === 'notes') setShowInlineNotes((shown) => !shown);
+                  else {
+                    setShowInlineNotes(true);
+                    handleSwitchTab('notes');
+                  }
+                })}
+              >
+                <StickyNoteIcon />
+                <span>Notes in the margin</span>
+                <small>{showInlineNotes ? 'On' : 'Off'}</small>
+              </button>
+              {docId && (
+                <button role="menuitem" {...row(close, () => setPoetryOpen((o) => !o))}>
+                  <Feather />
+                  <span>Poetry view…</span>
+                  <small>{poetry.on ? 'On' : 'Off'}</small>
+                </button>
+              )}
+              <hr />
+              <button role="menuitemcheckbox" aria-checked={activeControlTab === 'board'} {...row(close, () => handleSwitchTab(activeControlTab === 'board' ? 'notes' : 'board'))}>
+                <BoardIcon />
+                <span>Excerpt board</span>
+              </button>
+              <button id="reader-top-settings-btn" role="menuitem" {...row(close, () => onNavigate('settings', 'push'))}>
+                <SettingsIcon />
+                <span>Settings</span>
+              </button>
+            </>
+          )}
+        />
+        <div className="r-tools" role="group" aria-label="Marking tools and view">
+          <ToolButton id="select" label="Select" hint="Select text and marks" icon={MousePointer2} active={tool === 'select'} onTap={() => tool !== 'select' && handleToolTap('select')} />
+          {TEXT_TOOLS.map(({ id, label, icon }) => (
+            <ToolButton key={id} id={id} label={label} hint={`Select text to ${id === 'terminology' ? 'mark it as terminology' : `${label.toLowerCase()} it`}`} icon={icon} active={tool === id} acts={acts} onTap={() => handleToolTap(id)} />
+          ))}
+          <span aria-hidden className="r-sep" />
+          <ThemeButton themes={settings.activeThemes} activeIds={activeThemeIds} store={themeStore} isDark={isDark} onPick={(id) => setActiveThemeId(id)} />
+          <span aria-hidden className="r-sep" />
+          <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={undo} redo={redo} />
+          <span className="r-gap" />
+          <span className="seg max-md:hidden" role="radiogroup" aria-label="Pages in view">
+            <HoverTooltip label="1 page (scroll)">
+              <button type="button" role="radio" aria-checked={!spreadPref} aria-label="1 page (scroll)" onClick={() => spreadPref && toggleSpread()}>
+                1
               </button>
             </HoverTooltip>
-          )}
+            <HoverTooltip label={spreadPref && !spreadFits ? 'Two-page spread (window too narrow, showing one page)' : 'Two-page spread (← → turn pages)'}>
+              <button type="button" role="radio" aria-checked={spreadPref} aria-label="Two-page spread" onClick={() => !spreadPref && toggleSpread()}>
+                2
+              </button>
+            </HoverTooltip>
+          </span>
         </div>
-        <FindBar find={find} isDark={isDark} className="basis-full w-full" />
+        {find.open && (
+          <div className="r-find">
+            <FindBar find={find} />
+          </div>
+        )}
         <PoetryPanel
           open={poetryOpen}
           prefs={poetry}
@@ -270,12 +156,12 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, is
           onAddProsodyThemes={themeStore && missingProsody.length ? addProsodyThemes : undefined}
         />
         {activeJump && (
-          <div role="status" className="basis-full flex items-center gap-2 text-[12px]">
+          <div role="status" className="r-find flex items-center gap-2 text-[12.5px]">
             <span className="w-2.5 h-2.5 rounded-full bg-violet-500/60 shrink-0" />
             <span className="text-muted truncate">
-              Tracing <strong className="text-stone-800 dark:text-paper">{activeJump.label ?? activeJump.terms?.join(', ')}</strong>, painted in the text
+              Tracing <strong className="text-[var(--text)]">{activeJump.label ?? activeJump.terms?.join(', ')}</strong>, painted in the text
             </span>
-            <button type="button" onClick={() => setActiveJump(null)} className="ml-auto caps caps-sm px-3 py-1 rounded-full border border-stone-300 dark:border-stone-600 hover:border-gold cursor-pointer">
+            <button type="button" onClick={() => setActiveJump(null)} className="btn small ml-auto">
               Clear
             </button>
           </div>

@@ -33,9 +33,6 @@ export const PARA_TEXT_ID_PREFIX = 'reader-para-text-';
 /** The instance navigator pill plus its gap, kept clear by the popovers (as in the PDF workspace). */
 export const NAVIGATOR_HEIGHT = 60;
 export const FALLBACK_COLOR = '#8b5cf6';
-export const IS_APPLE = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-export const MODIFIER = IS_APPLE ? '⌘' : 'Ctrl+';
-export const SHIFT_MODIFIER = IS_APPLE ? '⇧⌘' : 'Ctrl+Shift+';
 
 /** The text tools a reader can arm, so the next selection is marked straight away. */
 export type TextTool = 'select' | 'highlight' | 'underline' | 'strikeout' | 'terminology';
@@ -449,13 +446,6 @@ export const Paragraph = React.memo(function Paragraph({
   );
 });
 
-/** The control bar's tab pills: filled when active (moved verbatim from ReaderScreen). */
-export const pillClass = (active: boolean) =>
-  `flex items-center gap-1.5 transition-all duration-200 cursor-pointer shrink-0 ${
-    active
-      ? 'bg-accent text-on-accent px-3 py-1.5 rounded-xl font-semibold shadow-xs animate-in fade-in zoom-in-95'
-      : 'p-2 rounded-xl bg-black/5 dark:bg-white/5 hover:bg-black/10 text-stone-700 dark:text-stone-300'
-  }`;
 /** The reader's plain icon buttons (moved verbatim from ReaderScreen). */
 export const iconBtn =
   'p-2 rounded-lg text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-stone-800 dark:hover:text-stone-200 disabled:opacity-30 cursor-pointer disabled:cursor-default shrink-0';

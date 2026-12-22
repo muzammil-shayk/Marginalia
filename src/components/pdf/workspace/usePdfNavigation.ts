@@ -12,6 +12,7 @@ import { keptDepth, pairStart, rowStart, sizedUpTo, stepRow } from './pageInView
 import { pageRects, type Place } from './usePageInView';
 import { isTypingTarget } from '../workspaceKeys';
 import { isTextAnchored, type PdfTool } from '../annotationModel';
+import { playPageTurn } from '../../../audio/engine';
 import { useSwipeTurn } from '../../swipeTurn';
 import { createDebouncedSaver } from '../../../hooks/debouncedSaver';
 import { registerUnloadFlush } from '../../../hooks/unloadFlush';
@@ -198,6 +199,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
       setCurrentPage(page);
     };
     if (!dir || !bookRef.current || !animate) return settle();
+    playPageTurn();
     turnRef.current?.finish();
     // With the new page under the leaf the overlay shows the whole new pair, so React re-renders as
     // the leaf lands. A last pair with no page on that side falls back to one frame in.
@@ -252,11 +254,13 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   }, [prep, bookOn, reduceMotion, currentPage, pageCount, scale]);
   const bookTurnRef = useRef<((page: number, animate: boolean, now?: boolean) => void) | null>(null);
   bookTurnRef.current = bookOn ? turnToPage : null;
+  /** The book's turn, while the book is what is on screen: collapsed to marks, a page is scrolled to. */
+  const turnOf = () => (bookRef.current ? bookTurnRef.current : null);
   /** One key press or swipe: see `bookStep`. */
   const stepBook = useCallback(
     (step: 1 | -1) => {
       const next = bookStep(pageRef.current, pendingRef.current?.page ?? null, step, pageCount);
-      if (next) bookTurnRef.current?.(next.page, true, next.now);
+      if (next) turnOf()?.(next.page, true, next.now);
     },
     [pageCount]
   );
@@ -267,6 +271,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
+      if (!bookRef.current) return;
       const step = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
       if (!step) return;
       e.preventDefault();
@@ -280,7 +285,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   toolRef.current = tool;
   const swipeBlocked = useCallback(() => {
     const t = toolRef.current;
-    return Boolean(t && t !== 'select' && !isTextAnchored(t));
+    return !bookRef.current || Boolean(t && t !== 'select' && !isTextAnchored(t));
   }, []);
   // A sideways swipe (finger, pen, trackpad) turns the book too.
   useSwipeTurn(scrollRef, stepBook, bookOn, swipeBlocked);
@@ -308,8 +313,9 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   }, []);
 
   const goToPage = useCallback((page: number, animate = true) => {
-    if (bookTurnRef.current) {
-      bookTurnRef.current(page, animate);
+    const turn = turnOf();
+    if (turn) {
+      turn(page, animate);
       return page;
     }
     landing.current?.();
@@ -331,8 +337,9 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   /** The toolbar's previous / next: one turn of the book, or one row of pages. */
   const stepPage = useCallback(
     (step: 1 | -1) => {
-      if (bookTurnRef.current) return stepBook(step);
-      const page = stepRow(pageRects(scrollRef.current), pageRef.current, step);
+      if (turnOf()) return stepBook(step);
+      // The page scrolled to, not `pageRef`: in the book view that is its pair's left page, which may have no strip.
+      const page = stepRow(pageRects(scrollRef.current), place.current.last?.page ?? pageRef.current, step);
       if (page !== null) goToPage(page);
     },
     [stepBook, goToPage]
@@ -561,9 +568,11 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
    */
   const clampToWindow = (mode: PdfViewMode, stored: number) => {
     const container = scrollRef.current;
-    if (mode === 'single' || !pdf || !container) return;
+    if (!pdf || !container) return;
     void pdf.getPage(1).then((page) => {
       const fit = fitScale(mode, page.getViewport({ scale: 1 }), { width: container.clientWidth, height: container.clientHeight });
+      // One page may be zoomed past the window on purpose. But a width fit saved before the tabs had their room (24px a side) is one still.
+      if (mode === 'single' && stored * page.getViewport({ scale: 1 }).width > container.clientWidth - 47) return;
       if (!zoomTouchedRef.current && fit < stored) setScale(Math.max(MIN_ZOOM, fit));
     });
   };
@@ -582,11 +591,9 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     if (!pdf || !scrollRef.current) return;
     zoomTouchedRef.current = true;
     const page = await pdf.getPage(currentPage);
-    const unscaled = page.getViewport({ scale: 1 });
-    setScale(Math.max(0.25, Math.min(5, (scrollRef.current.clientWidth - 48) / unscaled.width)));
-  }, [pdf, currentPage]);
-
-
+    const { clientWidth: width, clientHeight: height } = scrollRef.current;
+    setScale(Math.max(0.25, Math.min(5, fitScale(viewMode, page.getViewport({ scale: 1 }), { width, height }, false))));
+  }, [pdf, currentPage, viewMode]);
 
   /**
    * Switching to spread view without also shrinking the zoom left two full-width pages competing
@@ -706,7 +713,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     [handleViewModeChange]
   );
 
-  return { bookOn, bookRef, bookTurnRef, fitPage, openPage, fitWidth, goToPage, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
+  return { bookOn, bookRef, turnOf, fitPage, openPage, fitWidth, goToPage, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
 }
 
 export type PdfNavigation = ReturnType<typeof usePdfNavigation>;

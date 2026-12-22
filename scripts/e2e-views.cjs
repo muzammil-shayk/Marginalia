@@ -67,7 +67,7 @@ async function main() {
     })
   });
 
-  // E2E_WIDTH=1024 reproduces Windows CI, where the toolbar folds its views into the More menu.
+  // E2E_WIDTH=1024 reproduces Windows CI, where the toolbar folds its views and zoom behind the View button.
   const win = new BrowserWindow({ width: Number(process.env.E2E_WIDTH) || 1366, height: 768, show: false, webPreferences: { offscreen: true } });
   const js = (code) => win.webContents.executeJavaScript(`(async () => { ${code} })()`);
   /** Polls the page until every selector matches, up to `ms`; true if they all did. */
@@ -78,8 +78,8 @@ async function main() {
         if (all.every((s) => document.querySelector(s))) return true;
       return false;
     `);
-  // The toolbar's views sit inline, or in the More menu when the window is narrow.
-  const TOOLBAR = '[role="radiogroup"][aria-label="Pages in view"], [aria-label^="More:"]';
+  // The toolbar's views sit inline, or behind the View button when the window is narrow.
+  const TOOLBAR = '[role="radiogroup"][aria-label="Pages in view"], [aria-label^="View:"]';
   const open = async () => {
     const session = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
     await win.loadURL(base);
@@ -89,21 +89,22 @@ async function main() {
     await waitFor([TOOLBAR, '[data-page-number][data-painted]']);
   };
   /**
-   * Clicks a toolbar button by its label's start; on a narrower window it sits in the More menu.
+   * Clicks a toolbar button by its label's start; what is not in the bar is behind View (narrow windows) or in the More menu.
    * Retries for ~8 s: the toolbar may mount late, and it folds or unfolds as its width settles.
    */
   const press = (label, role = '') =>
     js(`
       const sel = 'button${role ? `[role="${role}"]` : ''}';
-      const find = () => [...document.querySelectorAll(sel)].find((x) => (x.getAttribute('aria-label') || '').startsWith(${JSON.stringify(label)}));
-      const more = () => document.querySelector('[aria-label^="More:"]');
+      const find = () => [...document.querySelectorAll(sel)].find((x) => (x.getAttribute('aria-label') || x.textContent.trim()).startsWith(${JSON.stringify(label)}));
+      const folds = () => [...document.querySelectorAll('[aria-label^="View:"], [aria-label="More"]')];
       let b = find();
-      for (const t0 = performance.now(); !b && performance.now() - t0 < 8000; b = find()) {
-        // More is a toggle: open it only when it is shut.
-        if (more() && more().getAttribute('aria-expanded') !== 'true') more().click();
+      for (let i = 0, t0 = performance.now(); !b && performance.now() - t0 < 8000; i++, b = find()) {
+        // Toggles: opened in turn, and only when shut.
+        const fold = folds()[i % (folds().length || 1)];
+        if (fold && fold.getAttribute('aria-expanded') !== 'true') fold.click();
         await new Promise((r) => setTimeout(r, 200));
       }
-      if (!b) throw new Error('no button ' + ${JSON.stringify(label)} + ' ' + JSON.stringify({ buttons: document.querySelectorAll(sel).length, more: Boolean(more()), moreOpen: more()?.getAttribute('aria-expanded') ?? null, innerWidth }));
+      if (!b) throw new Error('no button ' + ${JSON.stringify(label)} + ' ' + JSON.stringify({ buttons: document.querySelectorAll(sel).length, folds: folds().map((f) => [f.getAttribute('aria-label'), f.getAttribute('aria-expanded')]), innerWidth }));
       b.click();
       await new Promise((r) => setTimeout(r, 150));
       // Closed the way a click elsewhere closes it.
@@ -350,7 +351,7 @@ async function main() {
   // top, and at some sizes the two chased each other until React gave up and the page went blank.
   const grown = await js(`
     const book = () => document.querySelector('.spread-book');
-    const tab = book().parentElement.parentElement;
+    const tab = book().closest('.book-edges').parentElement.parentElement;
     for (let s = 0.97; s < 1 && book(); s += 0.00003) {
       tab.style.transform = 'scale(' + s + ')';
       window.dispatchEvent(new Event('resize'));
@@ -506,14 +507,7 @@ async function main() {
   await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })); return true;`);
   await sleep(3000);
   // On going in, the next marked page is the one shown; the place stays until the reader moves.
-  const toolbarPage = await js(`
-    const number = () => [...document.querySelectorAll('span')].map((e) => /^(\\d+) \\/ 24$/.exec(e.textContent)?.[1]).find(Boolean);
-    if (!number()) document.querySelector('[aria-label^="More:"]')?.click();
-    for (const t0 = performance.now(); !number() && performance.now() - t0 < 3000; ) await new Promise((r) => setTimeout(r, 50));
-    const n = Number(number());
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    return n;
-  `);
+  const toolbarPage = await js(`return Number(document.querySelector('.page-nav input').value);`);
   const visits = [toolbarPage, (await stateOf(marked)).page];
   for (const button of ['Next page', 'Next page', 'Previous page', 'Previous page']) {
     await press(button);
@@ -569,10 +563,9 @@ async function main() {
     await resume(stall);
     await sleep(1000);
     const early = await savedIn(id);
-    // The toolbar's number (null while it is folded into the More menu).
-    const number = await js(`return [...document.querySelectorAll('span')].map((e) => e.textContent).find((t) => /^\\d+ \\/ 60$/.test(t)) ?? null;`);
+    const number = await js(`return document.querySelector('.page-nav input').value;`);
     const seen = await savesDuring(id, 4000);
-    check(`Resume, ${viewMode}: the saved page is never another one while the pages settle`, early === 31 && [null, '31 / 60'].includes(number) && seen === '31' && (await pageOnScreen()) === 31, JSON.stringify({ early, number, seen, shown: await pageOnScreen() }));
+    check(`Resume, ${viewMode}: the saved page is never another one while the pages settle`, early === 31 && number === '31' && seen === '31' && (await pageOnScreen()) === 31, JSON.stringify({ early, number, seen, shown: await pageOnScreen() }));
     await openLong({ ...longSession, currentScreen: 'home', analysisDoc: { ...longSession.analysisDoc, text: 'x', title: 'Restore', docId: id } });
     await js(`localStorage.clear(); return true;`);
     await resume(stall);
@@ -608,19 +601,30 @@ async function main() {
   await whileWaiting('a flick up at the very top keeps the saved page', 'single', 1, () => wheel({ deltaY: -10 }), 31);
   const hit = (page) => ({ id: `r${page}`, page, kind: 'highlight', rects: [{ x: 0.2, y: 0.05, w: 0.4, h: 0.05 }], quote: 'q', color: '#b5527a', themeIds: ['love'], themeId: 'love', createdAt: new Date().toISOString() });
   await whileWaiting('a mark picked in the notes list during the wait stays', 'single', 1, () => js(`document.querySelector('[title="Go to this mark"]').click(); return true;`), 3, [hit(3)]);
-  // At 70% page 2's words are drawn already, so the hit is scrolled to (the lower half of page 1 stays in sight
-  // above it); at 150% it is jumped to by page.
-  for (const [scale, expected] of [[0.7, 1], [1.5, 2]]) {
-    await whileWaiting(`a Find hit during the wait stays (zoom ${scale})`, 'single', 1, () => js(`
-      const drawn = () => document.querySelector('[data-page-number="2"] .marginalia-text-layer')?.textContent;
-      for (const t0 = performance.now(); ${scale < 1} && !drawn() && performance.now() - t0 < 1500; ) await new Promise((r) => setTimeout(r, 20));
+  // Whether page 2's words are drawn yet decides how Find goes there: it scrolls the hit into sight (page 1 may
+  // stay the page shown) or jumps to the page. Both are right; what counts is that the hit stays in sight,
+  // and that the page shown is the one saved.
+  for (const scale of [0.7, 1.5]) {
+    const id = await shutBook({ page: 31, viewMode: 'single', scale });
+    await resume(1);
+    await sleep(600);
+    await js(`
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
       const box = () => document.querySelector('input[aria-label^="Find"]');
       for (const t0 = performance.now(); !box() && performance.now() - t0 < 1000; ) await new Promise((r) => setTimeout(r, 20));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box(), 'Page 2:');
       box().dispatchEvent(new Event('input', { bubbles: true }));
       return true;
-    `), expected, [], scale);
+    `);
+    await sleep(5000);
+    const hitAt = await js(`
+      const range = [...(CSS.highlights.get('find-current') ?? [])][0];
+      if (!range) return null;
+      const r = range.getBoundingClientRect(), view = document.querySelector('[data-annotation-surface]').getBoundingClientRect();
+      return { page: Number(range.startContainer.parentElement.closest('[data-page-number]')?.dataset.pageNumber), inSight: r.height > 0 && r.top >= view.top && r.bottom <= view.bottom };
+    `);
+    const [saved, shown] = [await savedIn(id), await pageOnScreen()];
+    check(`Resume, a Find hit during the wait stays (zoom ${scale})`, hitAt?.page === 2 && hitAt.inSight && saved === shown && shown <= 2, JSON.stringify({ hit: hitAt, saved, shown }));
   }
 
   const beyond = await shutBook({ page: 99, viewMode: 'single' });
@@ -811,10 +815,7 @@ async function main() {
       await sleep(1500);
       await press('Previous page');
       await sleep(1500);
-      // The More menu, where the button sits in a narrow window, stays open for all three.
       await js(`
-        const inline = [...document.querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') || '').startsWith('Next page'));
-        if (!inline) { document.querySelector('[aria-label^="More:"]').click(); await new Promise((r) => setTimeout(r, 300)); }
         for (let i = 0; i < 3; i++) { ${clickNow('Next page')} await new Promise((r) => setTimeout(r, ${gap})); }
         return true;
       `);

@@ -27,7 +27,7 @@ export const highlight: Scene = {
     </>
   ),
   more: ['Works the same in PDF, TXT, EPUB and DOCX books, and in excerpts you paste.', 'The colour is the theme you are tagging with, so you can find the passage again by theme.'],
-  alt: 'The first two lines of a poem are selected with the Highlight tool. Orange spreads across the words, and an orange tab named Metaphors slides out from the edge of the page beside them.',
+  alt: 'The first two lines of a poem are selected with the Highlight tool. Orange spreads across the words, and an orange tab slides out from the edge of the page beside them. Pointing at the tab names its theme, Metaphors, its page and its first words.',
   height: 470,
   View: () => (
     <>
@@ -40,7 +40,7 @@ export const highlight: Scene = {
       </Bar>
       <div className="hc-desk">
         <div className="hc-poem">
-          <Tab t="like" out={30} />
+          <Tab t="like" />
           <div className="hc-sheet">
             <small>Emily Dickinson</small>
             {POEM.map((line, i) => (
@@ -55,6 +55,7 @@ export const highlight: Scene = {
           {THEMES.like.name}
         </b>
         <span>Page 12</span>
+        <em>“Hope” is the thing with feathers That perches in…</em>
       </div>
     </>
   ),
@@ -72,8 +73,8 @@ export const highlight: Scene = {
     const leaf = q(el, '.hc-poem');
     const tip = q(el, '.hc-tip');
     const y = spotIn(leaf, q(el, '.hc-sweep'))[1];
-    q(el, '.hc-tab').style.top = `${Math.round(y - 10)}px`;
-    const x = spotIn(el, leaf, 1, 0)[0] + 42;
+    q(el, '.hc-tab').style.top = `${Math.round(y - 9)}px`;
+    const x = spotIn(el, leaf, 1, 0)[0] + 36;
     const mid = spotIn(el, leaf, 0, 0)[1] + y;
     const beside = x + tip.offsetWidth < el.clientWidth - 10;
     tip.style.left = `${Math.round(beside ? x : el.clientWidth - tip.offsetWidth - 10)}px`;

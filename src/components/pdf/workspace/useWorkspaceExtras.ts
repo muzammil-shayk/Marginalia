@@ -29,20 +29,20 @@ export interface UseWorkspaceExtrasDeps {
   saver: DebouncedSaver<Annotation[]>;
   settings: UserSettings;
   marks: Pick<WorkspaceMarks, 'annotations' | 'resetAnnotations' | 'setAnnotations'>;
-  selection: Pick<WorkspaceSelection, 'editingId' | 'setSelectedId'>;
-  view: Pick<WorkspaceView, 'currentPage' | 'pdf' | 'scrollRef'>;
+  selection: Pick<WorkspaceSelection, 'editingId' | 'setHoveredId' | 'setSelectedId'>;
+  view: Pick<WorkspaceView, 'setShowNotes' | 'currentPage' | 'pdf' | 'scrollRef' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'fileUrl' | 'setFailure' | 'setIsExporting'>;
-  nav: Pick<PdfNavigation, 'bookTurnRef' | 'goToPage' | 'pageRef' | 'reduceMotion' | 'scrollAnimation' | 'yieldLanding'>;
+  nav: Pick<PdfNavigation, 'turnOf' | 'goToPage' | 'handleViewModeChange' | 'landOn' | 'pageRef' | 'reduceMotion' | 'scrollAnimation' | 'yieldLanding'>;
   collapse: Pick<PdfCollapse, 'on' | 'readFrom'>;
 }
 
 export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   const { docId, documentTitle, isDark, onAddThemes, saver, settings } = deps;
   const { annotations, resetAnnotations, setAnnotations } = deps.marks;
-  const { editingId, setSelectedId } = deps.selection;
-  const { currentPage, pdf, scrollRef } = deps.view;
+  const { editingId, setHoveredId, setSelectedId } = deps.selection;
+  const { currentPage, pdf, scrollRef, setShowNotes, viewMode } = deps.view;
   const { fileUrl, setFailure, setIsExporting } = deps.status;
-  const { bookTurnRef, goToPage, pageRef, reduceMotion, scrollAnimation, yieldLanding } = deps.nav;
+  const { turnOf, goToPage, handleViewModeChange, landOn, pageRef, reduceMotion, scrollAnimation, yieldLanding } = deps.nav;
   const { collapse } = deps;
 
   /**
@@ -64,9 +64,12 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
    * silently is what lets the caller try again on the next frame.
    */
   const scrollToAnnotation = useCallback((a: Annotation): boolean => {
+    // Asked for by name (the marks panel, a tab, a link): hidden notes come back.
+    if (a.kind === 'note') setShowNotes(true);
     // In the book, a mark on another pair turns there first; the caller retries once it is drawn.
-    if (bookTurnRef.current && Math.floor((a.page - 1) / 2) !== Math.floor((pageRef.current - 1) / 2)) {
-      bookTurnRef.current(a.page, true);
+    const turn = turnOf();
+    if (turn && Math.floor((a.page - 1) / 2) !== Math.floor((pageRef.current - 1) / 2)) {
+      turn(a.page, true);
       return false;
     }
     const container = scrollRef.current;
@@ -121,6 +124,31 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     scrollAnimation.current = requestAnimationFrame(step);
     return true;
   }, []);
+
+  /** A tab's mark: shown at reading size, brought into view, and lit for a moment with its tab. */
+  const opening = useRef(0);
+  useEffect(() => () => window.clearTimeout(opening.current), []);
+  const openMark = useCallback(
+    (a: Annotation) => {
+      window.clearTimeout(opening.current);
+      setHoveredId(a.id);
+      if (viewMode === 'grid4' || viewMode === 'grid6') {
+        if (a.kind === 'note') setShowNotes(true);
+        handleViewModeChange('single');
+        landOn(a.page, Math.max(0, (annotationBounds(a)?.y ?? 0) - 0.15));
+      } else {
+        // Again until the page has turned, or has its size.
+        let tries = 0;
+        const go = () => {
+          if (!scrollToAnnotation(a) && ++tries < 40) opening.current = window.setTimeout(go, 60);
+          else opening.current = window.setTimeout(() => setHoveredId((now) => (now === a.id ? null : now)), 1800);
+        };
+        return go();
+      }
+      opening.current = window.setTimeout(() => setHoveredId((now) => (now === a.id ? null : now)), 2400);
+    },
+    [viewMode, handleViewModeChange, landOn, scrollToAnnotation, setHoveredId]
+  );
 
   // A workspace torn down mid-jump must not leave a frame callback writing to a dead node.
   useEffect(
@@ -290,7 +318,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     teacher: settings.name
   });
 
-  return { askRedact, setAskRedact, exportPdf, blackoutPages, archive, find, unreadScans, handleExport, markLinksFor, scrollToAnnotation };
+  return { askRedact, setAskRedact, exportPdf, blackoutPages, archive, find, unreadScans, handleExport, markLinksFor, openMark, scrollToAnnotation };
 }
 
 export type WorkspaceExtras = ReturnType<typeof useWorkspaceExtras>;

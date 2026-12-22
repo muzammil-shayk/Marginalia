@@ -51,7 +51,7 @@ export const handwriting: Scene = {
   how: (
     <>
       <PenLine />
-      Press <kbd>P</kbd> for the pen; Freehand arrow is beside it. Text box is next to Note in the toolbar.
+      Press <kbd>P</kbd> for the pen. Freehand arrow and Text box are under More tools above a PDF.
     </>
   ),
   more: [

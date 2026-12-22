@@ -125,10 +125,10 @@ export function useReaderLayout(deps: UseReaderLayoutDeps) {
     if (spreadOn) window.scrollTo({ top: 0 });
     wasSpread.current = spreadOn;
   }, [spreadOn]);
-  // 40: the text column's own side padding.
+  // 136: the page's own side padding, and the room beside it for tabs.
   const marginMode: MarginMode = !showInlineNotes || spreadOn
     ? 'off'
-    : bodyWidth - docked >= MIN_TEXT_PX + MARGIN_CARDS_PX + 40
+    : bodyWidth - docked >= MIN_TEXT_PX + MARGIN_CARDS_PX + 136
       ? 'cards'
       : 'pins';
   useEffect(() => {
@@ -250,7 +250,7 @@ export function useReaderLayout(deps: UseReaderLayoutDeps) {
       ? 'Plus Jakarta Sans, sans-serif'
       : 'Literata, Georgia, serif';
 
-  return { bodyRef, marginMode, paragraphFont, placementContext, setFlow, spreadFits, spreadOn, spreadPref, spreadStartId, toggleSpread };
+  return { bodyRef, flow, measured: bodyWidth > 0, marginMode, paragraphFont, placementContext, setFlow, spreadFits, spreadOn, spreadPref, spreadStartId, toggleSpread };
 }
 
 export type ReaderLayout = ReturnType<typeof useReaderLayout>;

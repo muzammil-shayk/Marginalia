@@ -202,7 +202,7 @@ export function useTextMarking(deps: UseTextMarkingDeps) {
    * becomes active, so the next selection is marked without a second tap.
    */
   const handleToolTap = useCallback(
-    (next: PdfTool) => {
+    (next: PdfTool, byKey = false) => {
       /*
         Two orders of operation, and they mean different things.
 
@@ -263,7 +263,9 @@ export function useTextMarking(deps: UseTextMarkingDeps) {
       // click on a chip the size of a grain of rice to reach them was a tax on the common case.
       // Select, Erase and Terminology have nothing to configure — a terminology mark's colour is
       // the single setting in Settings → Terminology, not a per-tool choice.
-      setOpenSubmenuFor(next === 'select' || next === 'erase' || next === 'terminology' ? null : next);
+      // Its letter key only picks it up: the hand is already at the text, and the panel would lie over
+      // the first lines. The same key again shows it.
+      setOpenSubmenuFor(byKey || next === 'select' || next === 'erase' || next === 'terminology' ? null : next);
     },
     [pendingSelection, applyTextMark, tool, maskMode, toolColors, settings.name]
   );

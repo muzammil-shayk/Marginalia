@@ -33,6 +33,7 @@ import {
 import { plural } from '../utils/plural';
 import { SettingsAbout } from './settings/SettingsAbout';
 import { SettingsReading, CustomColors, TerminologyRow } from './settings/SettingsReading';
+import { SettingsSound } from './settings/SettingsSound';
 
 interface SettingsScreenProps {
   settings: UserSettings;
@@ -229,6 +230,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       <div className="form-col">
         <SettingsReading onUpdateSettings={onUpdateSettings} settings={settings} />
+        <SettingsSound />
 
         {/* THEMES: list, create, rename, recolour, delete (ThemeManager). */}
         <ThemeManager store={themeStore} isDark={isDark}>

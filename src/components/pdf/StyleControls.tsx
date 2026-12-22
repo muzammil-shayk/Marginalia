@@ -44,9 +44,9 @@ export const WEIGHT_STEPS: { label: string; value: number }[] = [
  */
 const DARK_ON = 'dark:bg-nav-active dark:text-nav-active-fg dark:shadow-[inset_0_0_0_1px_var(--nav-active-ring)]';
 const DARK_OFF = 'dark:text-paper/70 dark:hover:text-paper dark:hover:bg-nav-hover';
-const tile = (active: boolean) => (active ? `bg-stone-200 ${DARK_ON}` : `hover:bg-stone-100 ${DARK_OFF}`);
+const tile = (active: boolean) => (active ? `bg-nav-active ${DARK_ON}` : `hover:bg-stone-100 ${DARK_OFF}`);
 const textTile = (active: boolean) =>
-  active ? `bg-stone-200 text-stone-900 ${DARK_ON}` : `text-muted hover:bg-stone-100 ${DARK_OFF}`;
+  active ? `bg-nav-active text-nav-active-fg ${DARK_ON}` : `text-muted hover:bg-stone-100 ${DARK_OFF}`;
 
 /** The check on a theme swatch that is on: dark on a light swatch, cream on a dark one. */
 const ThemeCheck: React.FC<{ color: string }> = ({ color }) => {

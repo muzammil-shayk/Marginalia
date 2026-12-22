@@ -60,7 +60,6 @@ export interface ReaderThemes {
   toggleActiveTheme: (id: string) => void;
   activeColor: string;
   toolColors: { [k: string]: string };
-  themeStripRef: React.RefObject<HTMLDivElement | null>;
   themeStore: ThemeStore | undefined;
 }
 
@@ -113,7 +112,6 @@ export interface ReaderEditor {
 
 export interface ReaderRefs {
   textRef: React.RefObject<HTMLElement | null>;
-  headerRef: React.RefObject<HTMLElement | null>;
   controlBarRef: React.RefObject<HTMLDivElement | null>;
   /** The two-page spread's handle: made here, ahead of the hooks that turn its pages. */
   spreadHandle: React.RefObject<TextSpreadHandle | null>;
@@ -244,17 +242,7 @@ export function useReaderState({ settings, docId, documentText, documentTitle, f
   const [draftTitle, setDraftTitle] = useState('');
   const [draftQuote, setDraftQuote] = useState('');
 
-  // Scrolls the "Tagging as" strip so the newly active theme is visible whenever it changes —
-  // picking one from the popover or a number key should still bring it into view here.
-  const themeStripRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!activeThemeId) return;
-    const el = themeStripRef.current?.querySelector<HTMLElement>(`[data-theme-id="${activeThemeId}"]`);
-    el?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' });
-  }, [activeThemeId, reduceMotion]);
-
   const textRef = useRef<HTMLElement>(null);
-  const headerRef = useRef<HTMLElement>(null);
   const controlBarRef = useRef<HTMLDivElement>(null);
   const [pendingSelection, setPendingSelection] = useState<ParagraphRange[] | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
@@ -263,13 +251,13 @@ export function useReaderState({ settings, docId, documentText, documentTitle, f
 
   const doc: ReaderDoc = { docId, content, loadFailed, setLoadAttempt, paragraphs, stylesByPara, verbatim, displayTitle, displayAuthor, reportProgress };
   const poetryView: ReaderPoetry = { poetry, setPoetry, poem, poetryOpen, setPoetryOpen, missingProsody, addProsodyThemes };
-  const themes: ReaderThemes = { activeThemeIds, activeThemeId, setActiveThemeId, toggleActiveTheme, activeColor, toolColors, themeStripRef, themeStore };
+  const themes: ReaderThemes = { activeThemeIds, activeThemeId, setActiveThemeId, toggleActiveTheme, activeColor, toolColors, themeStore };
   const panels: ReaderPanels = {
     activeParagraphIndex, setActiveParagraphIndex, showInlineNotes, setShowInlineNotes, openPin, setOpenPin, isPanelOpen, setIsPanelOpen,
     selectedThemeFilter, setSelectedThemeFilter, activeControlTab, slideDirection, handleSwitchTab, activeFocus, setActiveFocus, bottomInset
   };
   const selection: ReaderSelection = { tool, setTool, hoveredId, setHoveredId, pendingSelection, setPendingSelection, selectionAnchor, setSelectionAnchor };
   const editor: ReaderEditor = { editingId, setEditingId, newNote, setNewNote, draftText, setDraftText, draftTitle, setDraftTitle, draftQuote, setDraftQuote };
-  const refs: ReaderRefs = { textRef, headerRef, controlBarRef, spreadHandle };
+  const refs: ReaderRefs = { textRef, controlBarRef, spreadHandle };
   return { reduceMotion, doc, poetry: poetryView, themes, panels, selection, editor, refs };
 }

@@ -1,17 +1,19 @@
 /**
- * The PDF workspace's toolbar row (inside focus mode's sliding chrome), the Find bar and focus mode's
- * exit (moved verbatim from PdfWorkspace).
+ * The PDF workspace's two bars and the Find bar (inside focus mode's sliding chrome), focus mode's exit
+ * and its floating tools.
  */
 
-import React from 'react';
-import { StickyNote } from '../../icons';
-import { FocusChrome, FocusExit, FOCUS_HOTKEY } from '../../FocusMode';
+import React, { useState } from 'react';
+import { FocusChrome, FocusExit } from '../../FocusMode';
+import { FilePlus2, Redo2, ScanText, Settings, StickyNote, Undo2 } from '../../icons';
 import { HoverTooltip } from '../../HoverTooltip';
-import { CollapseIcon, Maximize2, Minimize2, Redo2, Search, Undo2 } from '../../icons';
-import { COLLAPSE_HOTKEY } from '../../reader/useReaderCollapse';
+import { ReadingHead } from '../../ReadingBar';
+import { plural } from '../../../utils/plural';
+import type { ThemeStore } from '../../themeStore';
+import { ExportMenu } from '../toolbar/toolbarMenus';
 import type { PdfCollapse } from './PdfCollapsed';
-import { FindBar, FIND_SHORTCUT } from '../../FindBar';
-import { UserSettings } from '../../../types';
+import { FindBar } from '../../FindBar';
+import { Screen, TransitionType, UserSettings } from '../../../types';
 import { PdfToolbar, TOOL_GROUPS } from '../PdfToolbar';
 import { FindScanNote, OcrDocumentMenu } from '../OcrControls';
 import { FocusPalette, type PaletteTool } from '../../FocusPalette';
@@ -28,20 +30,23 @@ import type { WorkspaceExtras } from './useWorkspaceExtras';
 import type { PageEdits } from './usePageEdits';
 
 export interface WorkspaceToolbarProps {
-  docId?: string;
+  docId: string;
+  documentTitle: string;
+  onNavigate: (screen: Screen, transition?: TransitionType) => void;
+  themeStore?: ThemeStore;
   settings: UserSettings;
   isDark: boolean;
   focusMode: boolean;
   onToggleFocus: (() => void) | undefined;
   onFocusPaletteChange?: (spot: PaletteSpot) => void;
   zoomTouchedRef: React.RefObject<boolean>;
-  styles: Pick<PdfToolStyles, 'maskMode' | 'setMaskMode' | 'activeThemeId' | 'setActiveThemeId' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize' | 'tool' | 'toolColors' | 'toolStrokeStyles' | 'toolWeights'>;
+  styles: Pick<PdfToolStyles, 'maskMode' | 'setMaskMode' | 'activeThemeIds' | 'setActiveThemeId' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize' | 'tool' | 'toolColors' | 'toolStrokeStyles' | 'toolWeights'>;
   marking: Pick<TextMarking, 'handleBracketSideChange' | 'handleNoteStyleChange' | 'handleTextAlignChange' | 'handleTextBoldChange' | 'handleTextFontChange' | 'handleTextItalicChange' | 'handleTextSizeChange' | 'handleToolColorChange' | 'handleToolStrokeStyleChange' | 'handleToolTap' | 'handleToolWeightChange'>;
   marks: Pick<WorkspaceMarks, 'annotations' | 'canUndo' | 'canRedo' | 'undo' | 'redo'>;
-  selection: Pick<WorkspaceSelection, 'openSubmenuFor' | 'setOpenSubmenuFor' | 'submenuClosedAt' | 'pendingSelection' | 'selectedId'>;
-  view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'scale' | 'setScale' | 'viewMode'>;
-  status: Pick<WorkspaceStatus, 'isExporting' | 'isPanelOpen' | 'setIsPanelOpen'>;
-  nav: Pick<PdfNavigation, 'fitPage' | 'fitWidth' | 'stepPage' | 'handleViewModeChange'>;
+  selection: Pick<WorkspaceSelection, 'openSubmenuFor' | 'setOpenSubmenuFor' | 'submenuClosedAt' | 'pendingSelection' | 'selectedId' | 'setSelectedId'>;
+  view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'scale' | 'setScale' | 'setShowNotes' | 'showNotes' | 'viewMode'>;
+  status: Pick<WorkspaceStatus, 'isExporting' | 'isPanelOpen' | 'saveState' | 'setIsPanelOpen'>;
+  nav: Pick<PdfNavigation, 'fitPage' | 'fitWidth' | 'goToPage' | 'stepPage' | 'handleViewModeChange'>;
   extras: Pick<WorkspaceExtras, 'archive' | 'find' | 'handleExport' | 'unreadScans'>;
   pageEdits: Pick<PageEdits, 'isDeletingPage' | 'isInsertingPage' | 'setInsertPageMenuOpen'>;
   collapse: Pick<PdfCollapse, 'on' | 'toggle'>;
@@ -51,89 +56,84 @@ export interface WorkspaceToolbarProps {
 const PALETTE_TOOLS: PdfTool[][] = [['select', 'highlight', 'underline'], ['ink', 'inkArrow', 'arrow', 'rect', 'ellipse', 'note'], ['erase']];
 const TOOL_BY_ID = new Map(TOOL_GROUPS.flat().map((t) => [t.id, t]));
 
-export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, settings, isDark, focusMode, onToggleFocus, onFocusPaletteChange, zoomTouchedRef, styles, marking, marks, selection, view, status, nav, extras, pageEdits, collapse }) => {
-  const { maskMode, setMaskMode, activeThemeId, setActiveThemeId, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize, tool, toolColors, toolStrokeStyles, toolWeights } = styles;
+export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, documentTitle, onNavigate, themeStore, settings, isDark, focusMode, onToggleFocus, onFocusPaletteChange, zoomTouchedRef, styles, marking, marks, selection, view, status, nav, extras, pageEdits, collapse }) => {
+  const { maskMode, setMaskMode, activeThemeIds, setActiveThemeId, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize, tool, toolColors, toolStrokeStyles, toolWeights } = styles;
   const { handleBracketSideChange, handleNoteStyleChange, handleTextAlignChange, handleTextBoldChange, handleTextFontChange, handleTextItalicChange, handleTextSizeChange, handleToolColorChange, handleToolStrokeStyleChange, handleToolTap, handleToolWeightChange } = marking;
   const { annotations, canUndo, canRedo, undo, redo } = marks;
-  const { openSubmenuFor, setOpenSubmenuFor, submenuClosedAt, pendingSelection, selectedId } = selection;
-  const { currentPage, pageCount, scale, setScale, viewMode } = view;
-  const { isExporting, isPanelOpen, setIsPanelOpen } = status;
-  const { fitPage, fitWidth, stepPage, handleViewModeChange } = nav;
+  const { openSubmenuFor, setOpenSubmenuFor, submenuClosedAt, pendingSelection, selectedId, setSelectedId } = selection;
+  const { currentPage, pageCount, scale, setScale, setShowNotes, showNotes, viewMode } = view;
+  const { isExporting, isPanelOpen, saveState, setIsPanelOpen } = status;
+  const { fitPage, fitWidth, goToPage, stepPage, handleViewModeChange } = nav;
   const { archive, find, handleExport } = extras;
   const { isDeletingPage, isInsertingPage, setInsertPageMenuOpen } = pageEdits;
+  const [scansOpen, setScansOpen] = useState(false);
+  const hidden = showNotes ? 0 : annotations.filter((a) => a.kind === 'note').length;
   return (
   <>
       <FocusChrome focus={focusMode} selecting={Boolean(pendingSelection?.length || selectedId)}>
-      <PdfToolbar
-        // The expanded sidebar takes 220px off this row, which is what forced the tools together.
-        // With it collapsed there is room to breathe, so the tools get their ordinary spacing back
-        // rather than staying cramped for a constraint that is no longer there.
-        compact={!settings.sidebarCollapsed}
-        panelControls={
+      <ReadingHead
+        title={documentTitle}
+        onBack={() => onNavigate('home', 'push_back')}
+        saveState={saveState}
+        find={find}
+        collapse={collapse}
+        focusMode={focusMode}
+        onToggleFocus={onToggleFocus}
+        marks={{ count: annotations.length, open: isPanelOpen, toggle: () => setIsPanelOpen(!isPanelOpen) }}
+        exporter={<ExportMenu onExport={() => void handleExport()} isExporting={isExporting} rows={archiveRows(archive, annotations.length, classPackHasBlackouts(annotations))} />}
+        busy={
           <>
-            {docId && <OcrDocumentMenu docId={docId} isDark={isDark} />}
-            <HoverTooltip label={collapse.on ? `Show everything (${COLLAPSE_HOTKEY})` : `Collapse to marks (${COLLAPSE_HOTKEY})`}>
-              <button
-                type="button"
-                onClick={collapse.toggle}
-                aria-label="Collapse to marks"
-                aria-keyshortcuts={COLLAPSE_HOTKEY}
-                aria-pressed={collapse.on}
-                className={`p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer ${collapse.on ? 'text-gold dark:text-gold' : 'text-muted'}`}
-              >
-                <CollapseIcon className="w-4 h-4" weight={collapse.on ? 'bold' : 'regular'} />
-              </button>
-            </HoverTooltip>
-            <button
-              type="button"
-              onClick={find.open ? find.close : find.openFind}
-              title={`Find in document (${FIND_SHORTCUT})`}
-              aria-label="Find in document"
-              aria-pressed={find.open}
-              className={`p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer ${find.open ? 'text-gold dark:text-gold' : 'text-muted'}`}
-            >
-              <Search className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPanelOpen(!isPanelOpen)}
-              title={isPanelOpen ? 'Hide marks panel' : 'Show marks panel'}
-              aria-label={isPanelOpen ? 'Hide marks panel' : 'Show marks panel'}
-              // One glyph, not two. The note and the panel chevron said the same thing twice, and
-              // read as two controls crammed into one button. Open state is carried by weight and
-              // colour, the same way every other tool in this row shows it.
-              className={`p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer transition-[background-color,transform] duration-150 ease-out active:scale-[0.94] ${
-                isPanelOpen
-                  ? 'text-gold dark:text-gold'
-                  : 'text-muted'
-              }`}
-            >
-              <StickyNote
-                className="w-4 h-4"
-                weight={isPanelOpen ? 'fill' : 'regular'}
-              />
-            </button>
-            {onToggleFocus && (
-              <HoverTooltip label={focusMode ? `Leave focus mode (${FOCUS_HOTKEY} or Esc)` : `Focus mode (${FOCUS_HOTKEY})`}>
-                <button
-                  type="button"
-                  onClick={onToggleFocus}
-                  aria-label={focusMode ? `Leave focus mode (${FOCUS_HOTKEY})` : `Focus mode (${FOCUS_HOTKEY})`}
-                  aria-keyshortcuts={FOCUS_HOTKEY}
-                  aria-pressed={focusMode}
-                  className={`p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer ${focusMode ? 'text-gold dark:text-gold' : 'text-muted'}`}
-                >
-                  {focusMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            {hidden > 0 && (
+              <HoverTooltip label="Show the notes in the margin again">
+                <button type="button" className="btn" aria-label={`${plural(hidden, 'note')} hidden. Show the notes again`} onClick={() => setShowNotes(true)}>
+                  <StickyNote aria-hidden />
+                  {plural(hidden, 'note')} hidden
                 </button>
               </HoverTooltip>
             )}
+            <OcrDocumentMenu docId={docId} isDark={isDark} open={scansOpen} setOpen={setScansOpen} />
           </>
         }
+        menu={(close) => (
+          <>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={showNotes}
+              className="pop-row"
+              onClick={() => {
+                close();
+                if (showNotes && annotations.some((a) => a.id === selectedId && a.kind === 'note')) setSelectedId(null);
+                setShowNotes(!showNotes);
+              }}
+            >
+              <StickyNote />
+              <span>Notes in the margin</span>
+              <small>{showNotes ? 'On' : 'Off'}</small>
+            </button>
+            <button type="button" role="menuitem" className="pop-row" onClick={() => { close(); setInsertPageMenuOpen(true); }}>
+              <FilePlus2 />
+              <span>Insert or delete a page…</span>
+            </button>
+            <button type="button" role="menuitem" className="pop-row" onClick={() => { close(); setScansOpen(true); }}>
+              <ScanText />
+              <span>Make scanned pages selectable…</span>
+            </button>
+            <hr />
+            <button type="button" role="menuitem" className="pop-row" onClick={() => { close(); onNavigate('settings', 'push'); }}>
+              <Settings />
+              <span>Settings</span>
+            </button>
+          </>
+        )}
+      />
+      <PdfToolbar
         tool={tool}
         onToolChange={handleToolTap}
         hasSelection={Boolean(pendingSelection?.length)}
         settings={settings}
-        activeThemeId={activeThemeId}
+        activeThemeIds={activeThemeIds}
+        themeStore={themeStore}
         onThemeChange={setActiveThemeId}
         toolColors={toolColors}
         onToolColorChange={handleToolColorChange}
@@ -176,18 +176,14 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, setti
         currentPage={currentPage}
         pageCount={pageCount}
         onStepPage={stepPage}
+        onGoToPage={goToPage}
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
-        onInsertPage={() => setInsertPageMenuOpen(true)}
-        markCount={annotations.length}
-        onExport={() => void handleExport()}
-        isExporting={isExporting}
-        archiveRows={archiveRows(archive, annotations.length, classPackHasBlackouts(annotations))}
         isDark={isDark}
       />
       {find.open && (
-        <div className={`shrink-0 px-3 py-1.5 border-b ${isDark ? 'bg-night-2 border-stone-800' : 'bg-white border-stone-200'}`}>
-          <FindBar find={find} isDark={isDark} note={docId && <FindScanNote docId={docId} unread={extras.unreadScans} hits={find.hits.length} pages={view.pageCount} query={find.query} />} />
+        <div className="r-find">
+          <FindBar find={find} note={<FindScanNote docId={docId} unread={extras.unreadScans} hits={find.hits.length} pages={view.pageCount} query={find.query} />} />
         </div>
       )}
       </FocusChrome>

@@ -111,7 +111,7 @@
 .hc [data-cut='4'] { --cut: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 .hc [data-cut='term'] { --cut: polygon(0 0, calc(100% - 4px) 0, calc(100% - 4px) 30%, 100% 30%, 100% 70%, calc(100% - 4px) 70%, calc(100% - 4px) 100%, 0 100%); }
 /* A paper tab: 12px run in under the page, --out shows. */
-.hc-tab { position: absolute; z-index: -1; left: calc(100% - 12px); width: calc(12px + var(--out)); height: 20px; }
+.hc-tab { position: absolute; z-index: -1; left: calc(100% - 12px); width: calc(12px + var(--out)); height: 18px; }
 .hc-tab i { position: absolute; inset: 0; clip-path: var(--cut); transition: transform 0.2s var(--ease-out);
   background: linear-gradient(to right, transparent 12px, rgb(0 0 0 / 0.24) 12px, transparent 19px), linear-gradient(rgb(255 255 255 / 0.28) 1px, transparent 1px calc(100% - 1px), rgb(0 0 0 / 0.2) calc(100% - 1px)), color-mix(in oklab, var(--c) var(--tab-mix, 81%), #1a0f00); }
 .hc-tab[data-lit] i { transform: translateX(6px); }
@@ -144,6 +144,7 @@
 .hc-acts svg { width: 18px; height: 18px; }
 .hc-row { min-height: 36px; display: flex; align-items: center; gap: 10px; padding: 5px 9px; border-radius: 7px; transition: background-color 0.12s var(--ease-out); }
 .hc-row[data-over] { background: var(--hover); }
+.hc-row > svg { width: 17px; height: 17px; }
 .hc-row q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-row small { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -153,17 +154,20 @@
 /* All eight lines of the poem stay on the stage. */
 .hc-poem .hc-sheet { font-size: clamp(19px, 3.3cqi, 24px); }
 .hc-sheet small { display: block; margin-bottom: 14px; font: italic 400 14px/1.4 var(--font-serif); color: var(--muted); }
-.hc-tip { position: absolute; z-index: 5; width: max-content; max-width: 210px; padding: 8px 11px 9px; border-radius: 7px; background: #262420; color: #f3efe7; font-size: 12.5px; line-height: 1.4; opacity: 0; transition: opacity 0.18s var(--ease-out); --tab-mix: 100%; }
+.hc-tip { position: absolute; z-index: 5; width: max-content; max-width: 210px; padding: 6px 9px; border-radius: 7px; background: #262420; color: #f3efe7; font-size: 12.5px; line-height: 1.4; opacity: 0; transition: opacity 0.18s var(--ease-out); --tab-mix: 100%; }
 .dark .hc-tip { background: #f3efe7; color: #181715; --tab-mix: 81%; }
 .hc-tip[data-on] { opacity: 1; }
-.hc-tip b { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.hc-tip b { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.hc-tip span, .hc-tip em { display: block; }
+.hc-tip em { margin-top: 2px; font: italic 13px/1.4 var(--font-serif); }
 
 /* ── Collapse to marks ── */
 .hc-chapter { position: absolute; isolation: isolate; left: 50%; top: 20px; width: min(560px, 100% - 76px); translate: -50% 0; padding: 20px 38px 22px; background: var(--page); color: var(--page-ink); box-shadow: 0 0 0 1px var(--page-line), 0 14px 30px -14px var(--cast); font: 400 15.5px/25px var(--font-serif); }
 .hc-chapter p { padding: 5px 0; text-wrap: pretty; }
 .hc-kept { position: relative; }
 .hc-kept .hc-edge { position: absolute; inset: 0 -38px 0 0; z-index: -2; }
-.hc-kept .hc-tab { top: 8px; }
+/* The page is this layer's own ground, which nothing goes under: the part run in is cut off instead. */
+.hc-kept .hc-tab { top: 8px; clip-path: inset(0 -8px 0 12px); }
 .hc-crease { height: 0; overflow: hidden; opacity: 0; }
 .hc-fold { height: 40px; display: flex; align-items: center; gap: 12px; color: var(--muted); font: 400 12.5px/1.5 var(--font-sans); }
 .hc-fold::before, .hc-fold::after { content: ''; flex: 1; border-top: 1px dashed var(--line-strong); }
@@ -276,7 +280,7 @@
 .hc-full { background: color-mix(in oklab, var(--c) calc(var(--hl) * var(--a, 0)), transparent); }
 .hc-dot { position: absolute; left: -15px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15); scale: var(--s, 0); }
 .dark .hc-dot { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3); }
-.hc-named { position: absolute; z-index: -1; left: 100%; height: 20px; display: flex; align-items: center; }
+.hc-named { position: absolute; z-index: -1; left: 100%; height: 18px; display: flex; align-items: center; }
 .hc-named .hc-tab { left: -12px; transform: translateX(var(--in, 0px)); }
 .hc-named span:last-child { position: static; margin-left: 40px; font-size: 13.5px; font-weight: 600; opacity: 0; transition: opacity 0.2s var(--ease-out); }
 .hc-named[data-lit] span:last-child { opacity: 1; }

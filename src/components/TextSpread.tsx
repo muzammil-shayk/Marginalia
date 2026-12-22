@@ -6,16 +6,19 @@
  * the selection menu work exactly as in the scrolling view; only the window onto them moves.
  */
 
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronLeft, ChevronRight } from './icons';
 import { clampSpread, columnAt, isLiveMutation, pageCountFor, playTurn, snapshotPage, turnDirection, TurnPrep, watchReflow, type PageBox, type TurnDirection, type TurnOptions } from './pageTurn';
 import { isTypingTarget } from './pdf/workspaceKeys';
+import { playPageTurn } from '../audio/engine';
 import { useSwipeTurn } from './swipeTurn';
+import { BookEdges, type PaperTabsProps } from './ui/PaperTabs';
+import type { Annotation } from './pdf/annotationModel';
 
 export interface TextSpreadHandle {
-  /** Turns to the spread holding `el` (a paragraph or a mark inside one). */
-  showElement: (el: Element | Range, animate?: boolean) => void;
+  /** Turns to the spread holding `el` (a paragraph or a mark inside one); false while the pages are not laid out yet. */
+  showElement: (el: Element | Range, animate?: boolean) => boolean;
   /** Index of the first paragraph (top-level flow child) on the current spread. */
   firstChildInView: () => Element | null;
 }
@@ -32,6 +35,30 @@ interface TextSpreadProps {
   onTurn?: () => void;
   /** After each turn: the first flow child now in view, so the reader can return to it. */
   onSettle?: (first: Element | null) => void;
+  /** The marks that get a tab, in reading order, and how to find a mark's words. */
+  tabs?: Pick<PaperTabsProps, 'look' | 'lit' | 'onOpen'> & { marks: Annotation[]; find: (root: HTMLElement, mark: Annotation) => Element | null };
+}
+
+/** A place in the text that outlasts a reflow: a character of one of the flow's children. */
+interface Anchor {
+  child: Element;
+  offset: number;
+}
+
+/** The character `offset` into `el`, as a range; `el` itself when it holds no text. */
+function charAt(el: Element, offset: number): Element | Range {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
+    if (left < node.length) {
+      const range = document.createRange();
+      range.setStart(node, left);
+      range.setEnd(node, left + 1);
+      return range;
+    }
+    left -= node.length;
+  }
+  return el;
 }
 
 const MAX_BOOK = 1120;
@@ -51,7 +78,7 @@ const sameGeometry = (a: Geometry | null, b: Geometry) =>
   !!a && a.bookW === b.bookW && a.bookH === b.bookH && a.padX === b.padX;
 
 export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function TextSpread(
-  { children, flowRef, className = '', initialElement, reduced, onTurn, onSettle },
+  { children, flowRef, className = '', initialElement, reduced, onTurn, onSettle, tabs },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -74,6 +101,9 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   spreadRef.current = pendingSpread.current ?? spread;
   const turning = useRef<{ finish: () => void } | null>(null);
   const placedInitial = useRef(false);
+  /** The first words of the spread the reader turned to: a resize or a new font size reflows the pages, and the book stays open at them. */
+  const anchor = useRef<Anchor | null>(null);
+  const turned = useRef(true);
   const [tick, setTick] = useState(0);
 
   useEffect(() => watchReflow(() => setTick((n) => n + 1)), []);
@@ -101,6 +131,15 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
     if (!flow) return;
     const n = pageCountFor(flow.scrollWidth, pageW, 2 * padX);
     if (n !== pages) setPages(n);
+    // A leaf is on its way: the flow still shows the pages it leaves.
+    if (!placedInitial.current || pendingSpread.current !== null) return;
+    if (turned.current || !anchor.current?.child.isConnected) {
+      turned.current = false;
+      anchor.current = firstWordsIn(2 * spread);
+      return;
+    }
+    const at = clampSpread(Math.floor(columnOf(charAt(anchor.current.child, anchor.current.offset)) / 2), Math.max(1, Math.ceil(n / 2)));
+    if (at !== spread) setSpread(at);
   });
 
   const spreads = Math.max(1, Math.ceil(pages / 2));
@@ -117,15 +156,25 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
     window.dispatchEvent(new Event('scroll'));
   }, [spread, tick, geo]);
 
-  const columnOf = useCallback(
-    (el: Element | Range): number => {
-      const flow = flowEl.current;
-      if (!flow || !geo) return 0;
-      const r = el.getClientRects()[0] ?? el.getBoundingClientRect();
-      return columnAt(r.left + r.width / 2, flow.getBoundingClientRect().left, geo.pageW);
-    },
+  const columnOfRect = useCallback(
+    (r: DOMRect): number => (flowEl.current && geo ? columnAt(r.left + r.width / 2, flowEl.current.getBoundingClientRect().left, geo.pageW) : 0),
     [geo]
   );
+  const columnOf = useCallback((el: Element | Range): number => columnOfRect(el.getClientRects()[0] ?? el.getBoundingClientRect()), [columnOfRect]);
+
+  /** The first character in column `col` or after it. */
+  const firstWordsIn = (col: number): Anchor | null => {
+    const child = Array.from(flowEl.current?.children ?? []).find((k) => Array.from(k.getClientRects()).some((r) => columnOfRect(r) >= col));
+    if (!child) return null;
+    let lo = 0;
+    let hi = child.textContent?.length ?? 0;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (columnOf(charAt(child, mid)) >= col) hi = mid;
+      else lo = mid + 1;
+    }
+    return { child, offset: lo };
+  };
 
   /** A copy of page `p` as it looks now: paper, gutter, folio and its lines of text. */
   const snapshotText = useCallback(
@@ -251,6 +300,7 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
       if (!dir) return;
       turning.current?.finish();
       onTurn?.();
+      if (animate) playPageTurn();
       window.getSelection()?.removeAllRanges();
       // The overlay shows the whole new spread (its under page and back), so the flow moves to it as
       // the leaf lands: React's re-render then never runs during the turn.
@@ -274,6 +324,7 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
         }
       }
       spreadRef.current = to;
+      turned.current = true;
       if (folding) pendingSpread.current = to;
       else {
         pendingSpread.current = null;
@@ -296,29 +347,27 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
     setSpread(s);
   }, [geo, columnOf, initialElement]);
 
-  const firstChildInView = useCallback((): Element | null => {
-    const flow = flowEl.current;
-    if (!flow || !geo) return null;
-    const col = 2 * spreadRef.current;
-    const origin = flow.getBoundingClientRect().left;
-    return (
-      (Array.from(flow.children) as Element[]).find((k) =>
-        Array.from(k.getClientRects()).some((r) => columnAt(r.left + r.width / 2, origin, geo.pageW) >= col)
-      ) ?? null
-    );
-  }, [geo]);
+  const firstChildInView = useCallback(
+    (): Element | null => Array.from(flowEl.current?.children ?? []).find((k) => Array.from(k.getClientRects()).some((r) => columnOfRect(r) >= 2 * spreadRef.current)) ?? null,
+    [columnOfRect]
+  );
 
   useImperativeHandle(
     ref,
     () => ({
-      showElement: (el, animate = true) => turnTo(Math.floor(columnOf(el) / 2), animate),
+      showElement: (el, animate = true) => {
+        const to = Math.floor(columnOf(el) / 2);
+        if (!placedInitial.current || to >= spreads) return false;
+        turnTo(to, animate);
+        return true;
+      },
       firstChildInView
     }),
-    [turnTo, columnOf, firstChildInView]
+    [turnTo, columnOf, firstChildInView, spreads]
   );
 
   useEffect(() => {
-    if (placedInitial.current) settleRef.current?.(firstChildInView());
+    if (placedInitial.current) settleRef.current?.(anchor.current?.child ?? firstChildInView());
   }, [spread, geo, firstChildInView]);
 
   // Arrow keys and Page Up / Down turn; never while typing, in a dialog, or with a modifier
@@ -340,6 +389,26 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   const swipe = useCallback((step: 1 | -1) => turnTo(spreadRef.current + step), [turnTo]);
   useSwipeTurn(hostRef, swipe);
 
+  // Which page each mark's words are on, and how far down it: read once the pages are laid out.
+  const [places, setPlaces] = useState<Map<string, { page: number; y: number }>>(new Map());
+  const marks = tabs?.marks;
+  useLayoutEffect(() => {
+    const flow = flowEl.current;
+    const book = bookRef.current;
+    if (!flow || !book || !geo || !marks || !tabs) return;
+    const top = book.getBoundingClientRect().top;
+    const found = new Map<string, { page: number; y: number }>();
+    for (const a of marks) {
+      const r = tabs.find(flow, a)?.getClientRects()[0];
+      if (r) found.set(a.id, { page: columnOfRect(r) + 1, y: (r.top - top) / geo.bookH });
+    }
+    setPlaces(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marks, geo, pages, tick, columnOfRect]);
+  const placed = useMemo(() => marks?.filter((a) => places.has(a.id)) ?? [], [marks, places]);
+  const placeOf = useCallback((a: Annotation) => places.get(a.id)!, [places]);
+  const boxes = useMemo(() => (geo ? [{ top: 0, height: geo.bookH }, { top: 0, height: geo.bookH }] : []), [geo]);
+
   const g = geo;
   const colW = g ? g.pageW - 2 * g.padX : 0;
   const winH = g ? g.bookH - g.padTop - g.padBottom : 0;
@@ -347,59 +416,62 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   return (
     <div ref={hostRef} className={`w-full ${className}`}>
       {g && (
-        <div ref={bookRef} className="spread-book" style={{ width: g.bookW, height: g.bookH }}>
-          <div className="spread-page" data-side="left" aria-hidden />
-          <div className="spread-page" data-side="right" aria-hidden />
-          <div
-            className="spread-window"
-            style={{ left: g.padX, top: g.padTop, width: g.bookW - 2 * g.padX, height: winH }}
-          >
+        <div className="book-edges relative isolate mx-auto" style={{ width: g.bookW }}>
+          {tabs && <BookEdges marks={placed} at={placeOf} first={leftPage} boxes={boxes} look={tabs.look} lit={tabs.lit} onOpen={tabs.onOpen} />}
+          <div ref={bookRef} className="spread-book" style={{ width: g.bookW, height: g.bookH }}>
+            <div className="spread-page" data-side="left" aria-hidden />
+            <div className="spread-page" data-side="right" aria-hidden />
             <div
-              ref={setFlow}
-              className="spread-flow relative space-y-6"
-              style={{
-                height: winH,
-                columnWidth: colW,
-                columnGap: 2 * g.padX,
-                transform: `translateX(${-spread * g.bookW}px)`
-              }}
+              className="spread-window"
+              style={{ left: g.padX, top: g.padTop, width: g.bookW - 2 * g.padX, height: winH }}
             >
-              {children}
+              <div
+                ref={setFlow}
+                className="spread-flow relative space-y-6"
+                style={{
+                  height: winH,
+                  columnWidth: colW,
+                  columnGap: 2 * g.padX,
+                  transform: `translateX(${-spread * g.bookW}px)`
+                }}
+              >
+                {children}
+              </div>
             </div>
-          </div>
-          <span className="spread-folio" style={{ left: 0, width: g.pageW, textAlign: 'center' }} aria-hidden>
-            {leftPage}
-          </span>
-          {leftPage + 1 <= pages && (
-            <span className="spread-folio" style={{ left: g.pageW, width: g.pageW, textAlign: 'center' }} aria-hidden>
-              {leftPage + 1}
+            <span className="spread-folio" style={{ left: 0, width: g.pageW, textAlign: 'center' }} aria-hidden>
+              {leftPage}
             </span>
-          )}
-          <button
-            type="button"
-            className="spread-edge left-0"
-            style={{ width: g.padX }}
-            onClick={() => turnTo(spreadRef.current - 1)}
-            disabled={spread === 0}
-            aria-label="Previous pages (Left arrow)"
-            title="Previous pages (←)"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            className="spread-edge right-0"
-            style={{ width: g.padX }}
-            onClick={() => turnTo(spreadRef.current + 1)}
-            disabled={spread >= spreads - 1}
-            aria-label="Next pages (Right arrow)"
-            title="Next pages (→)"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-          <p className="sr-only" aria-live="polite">
-            {`Pages ${leftPage}${leftPage + 1 <= pages ? `–${leftPage + 1}` : ''} of ${pages}`}
-          </p>
+            {leftPage + 1 <= pages && (
+              <span className="spread-folio" style={{ left: g.pageW, width: g.pageW, textAlign: 'center' }} aria-hidden>
+                {leftPage + 1}
+              </span>
+            )}
+            <button
+              type="button"
+              className="spread-edge left-0"
+              style={{ width: g.padX }}
+              onClick={() => turnTo(spreadRef.current - 1)}
+              disabled={spread === 0}
+              aria-label="Previous pages (Left arrow)"
+              title="Previous pages (←)"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              className="spread-edge right-0"
+              style={{ width: g.padX }}
+              onClick={() => turnTo(spreadRef.current + 1)}
+              disabled={spread >= spreads - 1}
+              aria-label="Next pages (Right arrow)"
+              title="Next pages (→)"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+            <p className="sr-only" aria-live="polite">
+              {`Pages ${leftPage}${leftPage + 1 <= pages ? `–${leftPage + 1}` : ''} of ${pages}`}
+            </p>
+          </div>
         </div>
       )}
     </div>

@@ -43,7 +43,7 @@ export const poetry: Scene = {
   how: (
     <>
       <Feather />
-      Open Poetry view above the text and turn on Read this as a poem.
+      Open Poetry view from the ··· menu above the text and turn on Read this as a poem.
     </>
   ),
   more: [

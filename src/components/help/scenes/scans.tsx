@@ -33,7 +33,7 @@ export const scans: Scene = {
   ),
   more: [
     'Area highlight works on a figure, a table, or a whole scanned page with no text.',
-    'Scanned pages are read on your own computer as you look at them, no drag needed. The text-cursor button in the toolbar reads the whole document at once.',
+    'Scanned pages are read on your own computer as you look at them, no drag needed. Make scanned pages selectable, in the ··· menu, reads the whole document at once.',
     'Once read, highlight, underline and Find work there too. Scans are read in English.',
     'Inserting or deleting a page clears what was read.'
   ],

@@ -40,8 +40,8 @@ export interface UseReaderExtrasDeps {
   views: Pick<ReaderMarkViews, 'colorOf' | 'editorOpen' | 'heads' | 'markById' | 'viewById' | 'views'>;
   panels: Pick<ReaderPanels, 'activeControlTab' | 'bottomInset' | 'selectedThemeFilter' | 'setActiveParagraphIndex'>;
   refs: Pick<ReaderRefs, 'controlBarRef' | 'spreadHandle' | 'textRef'>;
-  markUi: Pick<ReaderMarkUi, 'scrollToMark'>;
-  layout: Pick<ReaderLayout, 'spreadOn'>;
+  markUi: Pick<ReaderMarkUi, 'openMark' | 'scrollToMark'>;
+  layout: Pick<ReaderLayout, 'measured' | 'spreadOn'>;
 }
 
 export function useReaderExtras(deps: UseReaderExtrasDeps) {
@@ -51,8 +51,8 @@ export function useReaderExtras(deps: UseReaderExtrasDeps) {
   const { colorOf, editorOpen, heads, markById, viewById, views } = deps.views;
   const { activeControlTab, bottomInset, selectedThemeFilter, setActiveParagraphIndex } = deps.panels;
   const { controlBarRef, spreadHandle, textRef } = deps.refs;
-  const { scrollToMark } = deps.markUi;
-  const { spreadOn } = deps.layout;
+  const { openMark, scrollToMark } = deps.markUi;
+  const { measured, spreadOn } = deps.layout;
 
   // What the export tab writes: every mark (highlights included), one entry per mark.
   const exportEntries = useMemo(() => textMarksForExport(marks, paragraphs), [marks, paragraphs]);
@@ -94,7 +94,7 @@ export function useReaderExtras(deps: UseReaderExtrasDeps) {
     reveal: (i, range) => {
       const el = paraEl(i);
       if (!el) return;
-      if (spreadHandle.current) return spreadHandle.current.showElement(range ?? el);
+      if (spreadHandle.current) return void spreadHandle.current.showElement(range ?? el);
       const box = (range ?? el).getBoundingClientRect();
       const top = (controlBarRef.current?.getBoundingClientRect().bottom ?? 0) + 24;
       const bottom = window.innerHeight - bottomInset - 48;
@@ -158,7 +158,14 @@ export function useReaderExtras(deps: UseReaderExtrasDeps) {
   );
 
   // ── Arriving from a motif trace: show the passage and paint the traced words ──
-  const [activeJump, setActiveJump] = useState<ReaderJump | null>(jump ?? null);
+  const [activeJump, setActiveJump] = useState<ReaderJump | null>(jump && !jump.markId ? jump : null);
+  // From a tab on the shelf's desk: the mark itself, once the text is in and one page or two is settled.
+  const openedMark = useRef(false);
+  useEffect(() => {
+    if (openedMark.current || !jump?.markId || !measured || paragraphs.length === 0 || !viewById.has(jump.markId)) return;
+    openedMark.current = true;
+    openMark({ id: jump.markId });
+  }, [jump, measured, paragraphs, viewById, openMark]);
   const jumpDone = useRef(false);
   useEffect(() => {
     if (!activeJump || paragraphs.length === 0 || activeControlTab !== 'notes') {

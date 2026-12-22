@@ -93,10 +93,10 @@ async function main() {
   const ready = async () => {
     const ok = await js(`
       for (const t0 = performance.now(); performance.now() - t0 < 20000; await new Promise((r) => setTimeout(r, 100)))
-        if (document.querySelector('button[aria-label^="Black it out"]') && document.querySelector('[data-page-number="1"] .marginalia-text-layer span')) return true;
+        if (document.querySelector('button[aria-label="More tools"]') && document.querySelector('[data-page-number="1"] .marginalia-text-layer span')) return true;
       return false;
     `);
-    if (!ok) throw new Error('the workspace never showed Black it out and page 1');
+    if (!ok) throw new Error('the workspace never showed its tools and page 1');
   };
   const session = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
   await win.loadURL(base);
@@ -106,8 +106,9 @@ async function main() {
 
   // 1. Words mode.
   await js(`
-    const tool = [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Black it out') && !(b.getAttribute('aria-label') || '').includes('options'));
-    tool.click();
+    const tool = () => document.querySelector('button[data-mark-tool][aria-label^="Black it out"]');
+    if (!tool()) { document.querySelector('button[aria-label="More tools"]').click(); await new Promise((r) => setTimeout(r, 300)); }
+    tool().click();
     await new Promise((r) => setTimeout(r, 300));
     let words = [...document.querySelectorAll('button[role="radio"]')].find((b) => b.textContent.trim() === 'Words');
     if (!words) { document.querySelector('button[aria-label="Black it out options"]').click(); await new Promise((r) => setTimeout(r, 300)); words = [...document.querySelectorAll('button[role="radio"]')].find((b) => b.textContent.trim() === 'Words'); }

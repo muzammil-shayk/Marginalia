@@ -99,6 +99,9 @@ async function main() {
   const centreOf = (selector) => js(`const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
   const marks = async (id) => (await api(`/documents/${id}/annotations`)).annotations || [];
 
+  // The window asked for is 1400 wide, but a small screen (CI's is 1280) gives less: its edge is where the page ends.
+  const right = await (async () => { await win.loadURL(base); return js('return innerWidth;'); })();
+
   // 1. PDF in focus mode.
   await open(pdf, 'workspace', 'PDF', '[data-page-number="1"] .marginalia-text-layer span');
   await click(700, 450);
@@ -118,9 +121,9 @@ async function main() {
   const arrowBtn = await centreOf('[role="toolbar"][aria-label^="Focus mode tools"] button[aria-label="Freehand arrow"]');
   await click(arrowBtn.x, arrowBtn.y);
   await sleep(300);
-  // Arming a tool opens its options under the toolbar's chip; with the toolbar away that menu
+  // Arming a tool opens its options under the toolbar's Style button; with the toolbar away that menu
   // hung off the top edge of the window.
-  const strayMenu = await js(`return [...document.querySelectorAll('.fixed.z-50')].filter((e) => e.getBoundingClientRect().top < 0).length;`);
+  const strayMenu = await js(`return [...document.querySelectorAll('.pop')].filter((e) => e.getBoundingClientRect().top < 0).length;`);
   check('Picking a tool in the palette opens no options menu off the top of the window', strayMenu === 0, `stray=${strayMenu}`);
   // Away from the edge, then draw.
   const pts = Array.from({ length: 20 }, (_, i) => ({ x: page.x + page.w * (0.2 + i * 0.025), y: page.y + 260 + i * i * 0.6 }));
@@ -167,7 +170,7 @@ async function main() {
     const s = (await api('/settings')).settings ?? (await api('/settings'));
     return s?.focusPalette?.side === 'right' ? s.focusPalette : null;
   });
-  check('Dragged to the right edge: it settles there and the place is saved in settings', moved?.side === 'right' && moved.x + moved.w > 1400 - 40 && Boolean(saved), JSON.stringify({ side: moved?.side, right: moved && Math.round(moved.x + moved.w), saved }));
+  check('Dragged to the right edge: it settles there and the place is saved in settings', moved?.side === 'right' && moved.x + moved.w > right - 40 && Boolean(saved), JSON.stringify({ side: moved?.side, right: moved && Math.round(moved.x + moved.w), saved }));
   await key('f');
 
   // 3. A sticky note on the PDF: Shift+Enter, then Enter.
@@ -192,7 +195,7 @@ async function main() {
   await click(700, 450);
   await key('f');
   // Saved on the right edge by the drag above: it comes back there.
-  await move(1396, 450);
+  await move(right - 4, 450);
   await sleep(400);
   const textPalette = await palette();
   const textWanted = ['Highlight', 'Underline', 'Strikeout', 'Terminology', 'Add a note to the current paragraph', 'Undo', 'Redo'];

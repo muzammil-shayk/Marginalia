@@ -29,7 +29,6 @@ import { ReaderNoteEditor } from './reader/ReaderNoteEditor';
 import { ReaderPopovers } from './reader/ReaderPopovers';
 import { ReaderBody } from './reader/ReaderBody';
 import { ReaderControlBar } from './reader/ReaderControlBar';
-import { ReaderHeader } from './reader/ReaderHeader';
 import { useReaderState } from './reader/readerState';
 import { useCollapseState, useReaderCollapse } from './reader/useReaderCollapse';
 import { CollapseBar, CollapseFold } from './reader/CollapseParts';
@@ -104,7 +103,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   const { poetry } = poetryView;
   const { activeParagraphIndex, openPin, bottomInset } = panels;
   const { selectionAnchor } = selection;
-  const { controlBarRef, headerRef } = refs;
+  const { controlBarRef } = refs;
   const { paraData, selByPara, hovByPara } = markViews;
   const { paragraphFont, marginMode } = layout;
   const { clock } = marking;
@@ -114,7 +113,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
   // In focus mode the bar slides over the page when called, so menus keep clear of where it lands.
   const popoverTopInset = focusMode
     ? (controlBarRef.current?.offsetHeight ?? 0)
-    : (controlBarRef.current?.getBoundingClientRect().bottom ?? headerRef.current?.getBoundingClientRect().bottom ?? 0);
+    : (controlBarRef.current?.getBoundingClientRect().bottom ?? 0);
   // A passage scrolled wholly out from under the control bar takes its menu with it (it comes
   // back on scrolling back); a menu pinned to the edge would act on words the reader can't see.
   const selectionInView =
@@ -219,10 +218,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     : paragraphNodes;
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors ${isDark ? 'bg-night text-stone-100' : 'bg-paper text-ink'}`}>
-      <ReaderHeader activeThemeId={themes.activeThemeId} displayTitle={displayTitle} focusMode={focusMode} headerRef={headerRef} isDark={isDark} onNavigate={onNavigate} setActiveThemeId={themes.setActiveThemeId} settings={settings} themeStripRef={themes.themeStripRef} />
-
-      <ReaderControlBar settings={settings} isDark={isDark} focusMode={focusMode} onToggleFocus={onToggleFocus} annotations={annotations} doc={doc} themes={themes} panels={panels} poetryView={poetryView} selection={selection} refs={refs} markViews={markViews} marking={marking} layout={layout} extras={extras} collapse={collapse} />
+    <div className={`min-h-screen flex flex-col transition-colors bg-[var(--reading-ground)] ${isDark ? 'text-stone-100' : 'text-ink'}`}>
+      <ReaderControlBar settings={settings} onNavigate={onNavigate} isDark={isDark} focusMode={focusMode} onToggleFocus={onToggleFocus} annotations={annotations} doc={doc} themes={themes} panels={panels} poetryView={poetryView} selection={selection} refs={refs} markViews={markViews} marking={marking} layout={layout} extras={extras} collapse={collapse} />
 
       <ReaderBody settings={settings} isDark={isDark} reduceMotion={reduceMotion} annotations={annotations} page={{ titleBlock, paragraphNodes: pageNodes }} doc={doc} poetryView={poetryView} panels={panels} selection={selection} refs={refs} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
 

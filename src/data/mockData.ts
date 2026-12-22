@@ -1,4 +1,5 @@
 import { UserSettings } from '../types';
+import { DEFAULT_VARIANTS } from '../audio/settings';
 
 /** Preferences a fresh installation starts with, before the user changes anything. */
 export const initialSettings: UserSettings = {
@@ -12,5 +13,8 @@ export const initialSettings: UserSettings = {
     { id: '2', name: 'Questions', color: '#5e60ce' },
     { id: '3', name: 'Metaphors', color: '#d97706' }
   ],
-  terminologyColor: '#0ea5e9'
+  terminologyColor: '#0ea5e9',
+  pageTurnSound: true,
+  ambience: {},
+  soundVariants: { ...DEFAULT_VARIANTS }
 };

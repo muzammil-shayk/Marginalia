@@ -7,6 +7,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { AnimatePresence, motion } from 'motion/react';
 import { AnnotationFocus, ReaderJump, Screen, TransitionType, UserSettings, StickyNote } from './types';
 import { initialSettings } from './data/mockData';
+import { audioSettings } from './audio/settings';
+import { readingAudio } from './audio/engine';
 import { fetchDocumentText, fetchRemoteSettings, saveRemoteSettings, StoredDocumentMeta, desktopBridge, getTutorialSeen, setTutorialSeen } from './utils/documentStorage';
 import { CustomFormat } from './utils/documentExporter';
 import { usePlainTextAnnotations } from './hooks/usePlainTextAnnotations';
@@ -68,6 +70,7 @@ function mergeSettings(stored: Partial<UserSettings>): UserSettings {
   return {
     ...initialSettings,
     ...stored,
+    ...audioSettings(stored),
     // Arrays need an explicit guard: a stored `null`, or an empty list saved by mistake,
     // would otherwise leave the app with no themes at all.
     activeThemes: stored.activeThemes?.length ? stored.activeThemes : initialSettings.activeThemes
@@ -200,6 +203,7 @@ export default function App() {
   useEffect(() => {
     if (!readingScreen) setFocusMode(false);
   }, [readingScreen]);
+  useEffect(() => readingAudio.setMode(focusOn ? 'focus' : 'normal'), [focusOn]);
   // F toggles focus mode and Escape leaves it; never while typing, in a dialog, or with a modifier.
   useEffect(() => {
     if (!readingScreen) return;
@@ -237,6 +241,9 @@ export default function App() {
     savedSession?.uploadedLibrary || []
   );
   const [documentLoadError, setDocumentLoadError] = useState<string | null>(null);
+  // The background sound belongs to the open book: closing it, or opening another, stops it.
+  const openBook = readingScreen && (analysisDoc.docId ?? analysisDoc.title);
+  useEffect(() => () => readingAudio.stop(), [openBook]);
 
   const hasHydratedRemoteSettings = useRef(false);
   /** Re-render once the durable settings have been read, so the changelog check can run. */
@@ -456,6 +463,23 @@ export default function App() {
 
   useEffect(() => registerSettingsSaver(settingsSaver), [settingsSaver]);
 
+  // Sound choices are made in the engine and kept in the settings; the engine reads them back only
+  // when settings arrive (here, and on a change of library), so a slider being dragged never jumps.
+  useEffect(
+    () =>
+      readingAudio.subscribe(({ ambience, soundVariants, pageTurnSound }) =>
+        setSettings((prev) =>
+          prev.ambience === ambience && prev.soundVariants === soundVariants && prev.pageTurnSound === pageTurnSound
+            ? prev
+            : { ...prev, ambience, soundVariants, pageTurnSound }
+        )
+      ),
+    []
+  );
+  useEffect(() => {
+    if (settingsHydrated) readingAudio.load(settingsRef.current);
+  }, [settingsHydrated]);
+
   /**
    * Persist settings to localStorage immediately (fast, same-session cache) and to the durable
    * on-disk copy, debounced — the "Your name" field fires this on every keystroke, and writing
@@ -656,6 +680,7 @@ export default function App() {
             setUploadedLibrary((prev) => prev.filter((d) => !d.docId));
             setToast(null);
             setOverlay(null);
+            readingAudio.stop();
             Object.keys(localStorage).filter((key) => key.startsWith(DOC_STATE_PREFIX)).forEach((key) => localStorage.removeItem(key));
             setLibraryRefreshToken((n) => n + 1);
           },
@@ -665,7 +690,10 @@ export default function App() {
             return { ok: true, settings: read.settings && mergeSettings(read.settings as Partial<UserSettings>) };
           },
           adopt: (next) => {
-            if (next) setSettings(next);
+            if (next) {
+              setSettings(next);
+              readingAudio.load(next);
+            }
             hadStoredSettings.current = Boolean(next);
             hasHydratedRemoteSettings.current = true;
             setSettingsHydrated(true);
@@ -884,6 +912,7 @@ export default function App() {
               themeStore={themeStore}
               onAddThemes={addImportedThemes}
               jumpToPage={readerJump ? readerJump.paragraphIndex + 1 : undefined}
+              jumpToMark={readerJump?.markId}
             />
           </ErrorBoundary>
         ) : currentScreen === 'reader' ? (

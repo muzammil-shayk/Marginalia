@@ -111,10 +111,7 @@ export function useReaderMarkUi(deps: UseReaderMarkUiDeps) {
         root?.querySelector<HTMLElement>(`[data-note-card="${id}"]`) ??
         null;
       if (!el) return false;
-      if (spreadHandle.current) {
-        spreadHandle.current.showElement(el);
-        return true;
-      }
+      if (spreadHandle.current) return spreadHandle.current.showElement(el);
       el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
       return true;
     },
@@ -124,6 +121,23 @@ export function useReaderMarkUi(deps: UseReaderMarkUiDeps) {
   // The latest one, for retries started from a tab that is about to unmount (the excerpt board).
   const scrollToMarkRef = useRef(scrollToMark);
   scrollToMarkRef.current = scrollToMark;
+
+  /** A tab's mark: brought into view, and lit for a moment with its tab. */
+  const opening = useRef(0);
+  useEffect(() => () => window.clearTimeout(opening.current), []);
+  const openMark = useCallback(
+    (a: { id: string }) => {
+      window.clearTimeout(opening.current);
+      setHoveredId(a.id);
+      let tries = 0;
+      const go = () => {
+        if (!scrollToMarkRef.current(a.id) && ++tries < 40) opening.current = window.setTimeout(go, 60);
+        else opening.current = window.setTimeout(() => setHoveredId((now) => (now === a.id ? null : now)), 1800);
+      };
+      go();
+    },
+    [setHoveredId]
+  );
 
   /**
    * What a paragraph can do, as one object that never changes: each call reads the latest
@@ -149,7 +163,7 @@ export function useReaderMarkUi(deps: UseReaderMarkUiDeps) {
     []
   );
 
-  return { markRect, paragraphActions, scrollToMark, scrollToMarkRef };
+  return { markRect, openMark, paragraphActions, scrollToMark, scrollToMarkRef };
 }
 
 export type ReaderMarkUi = ReturnType<typeof useReaderMarkUi>;

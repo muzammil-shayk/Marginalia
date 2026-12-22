@@ -7,7 +7,7 @@ import { closePop, fill, letGo, openPop, outCubic, placePop, q, qq, setPop, spot
 const SWATCHES = ['#e06d53', '#2d6a4f', '#3b5a70', THEMES.new.color, '#bc4749'];
 const Labelled: React.FC<{ t: ThemeId }> = ({ t }) => (
   <div className="hc-named" data-tab={t}>
-    <Tab t={t} out={30} />
+    <Tab t={t} />
     <span>{THEMES[t].name}</span>
   </div>
 );
@@ -44,7 +44,7 @@ export const themes: Scene = {
   how: (
     <>
       <Palette />
-      Press <kbd>1</kbd> to <kbd>9</kbd>, or in TXT, EPUB and DOCX books pick a theme in Tagging as. New theme in the selection menu makes one.
+      Press <kbd>1</kbd> to <kbd>9</kbd>, or click the theme in the toolbar, to choose what new marks go under. New theme in the selection menu makes one.
     </>
   ),
   more: [
@@ -104,8 +104,8 @@ export const themes: Scene = {
     const page = q(el, '.hc-emerson');
     const [a, b] = lines(el);
     placePop(el, q(el, '.hc-pop'), b, { dx: 0 });
-    q(el, '[data-tab=new]').style.top = `${Math.round(spotIn(page, a)[1] - 10)}px`;
-    q(el, '[data-tab=ask]').style.top = `${Math.round(spotIn(page, a)[1] + 18)}px`;
+    q(el, '[data-tab=new]').style.top = `${Math.round(spotIn(page, a)[1] - 9)}px`;
+    q(el, '[data-tab=ask]').style.top = `${Math.round(spotIn(page, a)[1] + 13)}px`;
   },
   set(el, done) {
     const pop = q(el, '.hc-pop');

@@ -1,27 +1,29 @@
 /**
  * The note on the desk beside an open book: its title (renamed in place), what it is, Read and the
- * other things to do with it, and its marks by theme. Every book gets the same fixed height.
+ * other things to do with it, and its tabs. Every book gets the same fixed height.
  */
 
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Folder } from '../icons';
 import type { AnnotationFocus } from '../../types';
+import type { Annotation } from '../pdf/annotationModel';
 import { type StoredDocumentMeta } from '../../utils/documentStorage';
 import { plural } from '../../utils/plural';
 import { InlineName } from '../ui/InlineName';
-import { ThemeFlag } from '../ui/ThemeFlag';
+import { DeskList, type BookTabs } from './DeskTabs';
 import { formatBytes, progressLabel } from './shelfLook';
 
 export const DeskCard: React.FC<{
   doc: StoredDocumentMeta;
-  themes: { id: string; name: string; color: string }[];
-  terminologyColor: string;
+  tabs: BookTabs;
   /** The folder the book is in, if any. */
   folderName?: string;
   folderMenuOpen: boolean;
   canStep: boolean;
   readRef: React.Ref<HTMLButtonElement>;
   onOpen: () => void;
+  /** Opens the book at one of its marks. */
+  onOpenMark: (mark: Annotation) => void;
   /** Opens the book stepping through the marks of one theme. */
   onOpenFocused: (focus: AnnotationFocus) => void;
   onFolderMenu: (button: HTMLElement) => void;
@@ -43,7 +45,6 @@ export const DeskCard: React.FC<{
   ]
     .filter(Boolean)
     .join(' · ');
-  const rows = p.themes.flatMap((t, i) => (doc.themeCounts?.[t.id] ? [{ ...t, cut: i, count: doc.themeCounts[t.id] }] : []));
 
   return (
     <div onKeyDown={(e) => e.key === 'Escape' && p.onShelve()}>
@@ -83,39 +84,7 @@ export const DeskCard: React.FC<{
         </button>
       </div>
 
-      <h4 className="desk-marks-head">{doc.annotationCount > 0 ? plural(doc.annotationCount, 'mark') : 'Marks'}</h4>
-      <div className="desk-marks">
-        {rows.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className="desk-mark"
-            title={`Read, stepping through ${t.name}`}
-            onClick={() => p.onOpenFocused({ kind: 'theme', themeId: t.id, label: t.name, color: t.color })}
-          >
-            <ThemeFlag color={t.color} cut={t.cut} />
-            <span>{t.name}</span>
-            <span>{t.count.toLocaleString()}</span>
-          </button>
-        ))}
-        {doc.terminologyCount > 0 && (
-          <button
-            type="button"
-            className="desk-mark"
-            title="Read, stepping through Terminology"
-            onClick={() => p.onOpenFocused({ kind: 'terminology', label: 'Terminology', color: p.terminologyColor })}
-          >
-            <ThemeFlag color={p.terminologyColor} cut="term" />
-            <span>Terminology</span>
-            <span>{doc.terminologyCount.toLocaleString()}</span>
-          </button>
-        )}
-        {doc.annotationCount === 0 ? (
-          <p className="desk-empty">No marks yet. Open it to start annotating.</p>
-        ) : (
-          rows.length === 0 && !doc.terminologyCount && <p className="desk-empty">None of its marks is under a theme yet.</p>
-        )}
-      </div>
+      <DeskList tabs={p.tabs} onOpen={p.onOpenMark} onOpenFocused={p.onOpenFocused} />
 
       <div className="desk-foot">
         <button type="button" className="btn plain" data-step="prev" disabled={!p.canStep} onClick={p.onPrev}>

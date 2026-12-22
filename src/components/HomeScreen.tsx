@@ -5,7 +5,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Books, ChevronDown, List, Plus, Search } from './icons';
-import { AnnotationFocus, Screen, TransitionType, UserSettings } from '../types';
+import { AnnotationFocus, ReaderJump, Screen, TransitionType, UserSettings } from '../types';
 import type { Library } from '../hooks/useLibrary';
 import type { DocumentFolder, StoredDocumentMeta } from '../utils/documentStorage';
 import { continueDocument, filterDocuments, shelfGroups, type LibraryFormat, type LibrarySort } from '../utils/library';
@@ -29,7 +29,7 @@ interface HomeScreenProps {
   onOpenFolder: (id: string) => void;
   /** Leaves the folder by its crumb, for My Collections. */
   onCloseFolder: () => void;
-  onOpenDocument: (doc: StoredDocumentMeta, focus?: AnnotationFocus) => void;
+  onOpenDocument: (doc: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump) => void;
   /** Goes back to where the reader stopped; without a book, to the open text that was never saved. */
   onResume: (doc: StoredDocumentMeta | null) => void;
 }

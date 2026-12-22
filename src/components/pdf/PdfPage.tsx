@@ -81,6 +81,8 @@ interface PdfPageProps {
    * on the main thread, and the leaf carrying the old pages' marks stayed on screen 1–2 s.
    */
   offstage?: boolean;
+  /** The page's tabs, drawn behind its edge once its height is known. An ancestor must be `isolate`. */
+  edge?: (height: number) => React.ReactNode;
   /** Four or six pages in view: drawn at screen resolution, not the device's, for speed. */
   lowRes?: boolean;
 }
@@ -117,6 +119,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
   onHover,
   onDeletePage,
   offstage = false,
+  edge,
   lowRes = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -350,7 +353,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
   // the selection the drag would have made, so the armed tool or the selection menu takes it.
   const readOnSelect = (e: React.PointerEvent) => {
     const page = containerRef.current;
-    if (!docId || offstage || !page) return;
+    if (!docId || offstage || !page || (e.target as Element).closest('.edge')) return;
     if (!readsOnSelect({ hasText, tool: pageTool, status: ocrStore.page(docId, pageNumber).status, button: e.button })) return;
     const box = page.getBoundingClientRect();
     const at = (x: number, y: number): PagePoint => ({ x: (x - box.left) / box.width, y: (y - box.top) / box.height });
@@ -396,6 +399,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
         ['--total-scale-factor' as never]: String(scale)
       }}
     >
+      {edge && isNear && size && edge(size.height)}
       <canvas ref={canvasRef} className="block absolute inset-0" />
 
       {/* Delete this page — resting quietly out of the way until the reader is actually looking

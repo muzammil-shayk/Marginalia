@@ -17,7 +17,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Folder } from './icons';
-import type { AnnotationFocus, UserSettings } from '../types';
+import type { AnnotationFocus, ReaderJump, UserSettings } from '../types';
+import type { Annotation } from './pdf/annotationModel';
 import type { Library } from '../hooks/useLibrary';
 import { type StoredDocumentMeta } from '../utils/documentStorage';
 import type { ShelfGroup } from '../utils/library';
@@ -45,6 +46,7 @@ import {
   Doodle
 } from './shelf/shelfLook';
 import { DeskCard } from './shelf/DeskCard';
+import { DeskEdge, useBookTabs } from './shelf/DeskTabs';
 import { HoverTooltip } from './HoverTooltip';
 import { bookDrop, startBookDrag } from './home/bookDrag';
 
@@ -57,7 +59,7 @@ interface BookshelfProps {
   byMonth: boolean;
   settings: Pick<UserSettings, 'activeThemes' | 'terminologyColor'>;
   library: Library;
-  onOpen: (doc: StoredDocumentMeta, focus?: AnnotationFocus) => void;
+  onOpen: (doc: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump) => void;
   /** Opens a folder from its plate. Absent on a folder's own shelf, where loose books are its books. */
   onOpenFolder?: (id: string) => void;
 }
@@ -174,6 +176,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, se
 
   const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
+  const tabs = useBookTabs(selected ?? undefined, settings);
   const selectedIndex = selected ? docs.findIndex((d) => d.id === selected.id) : -1;
   const flying = new Set(flights.map((f) => f.id));
   const isOut = (id: string) => id === selectedId || flying.has(id);
@@ -482,11 +485,12 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, se
     );
   };
   /** Opens a book from the desk: its page grows into the reader's, once it has landed. */
-  const read = (doc: StoredDocumentMeta, focus?: AnnotationFocus) => {
+  const read = (doc: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump) => {
     const book = deskBookRef.current;
-    if (book && landedId === doc.id) zoomIntoReader(book, Boolean(reduced), () => onOpen(doc, focus));
-    else onOpen(doc, focus);
+    if (book && landedId === doc.id) zoomIntoReader(book, Boolean(reduced), () => onOpen(doc, focus, jump));
+    else onOpen(doc, focus, jump);
   };
+  const readAt = (doc: StoredDocumentMeta, mark: Annotation) => read(doc, undefined, { paragraphIndex: mark.page - 1, markId: mark.id });
   const scrollShelf = (by: 1 | -1) => {
     const row = scrollerRef.current;
     row?.scrollBy({ left: by * row.clientWidth * 0.7, behavior: reduced ? 'auto' : 'smooth' });
@@ -648,7 +652,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, se
                 <div className="desk-grid">
                 <div className="desk-cols">
                   {/* The book, lying open at its first page. */}
-                  <div className="desk-stand" aria-hidden="true">
+                  <div className="desk-stand">
                     <motion.div
                       key={selected.id}
                       initial={entry === 'swap' || reduced ? { opacity: 0 } : false}
@@ -662,12 +666,16 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, se
                         className="shelf-desk-book"
                         style={{ visibility: landedId === selected.id ? undefined : 'hidden' }}
                       >
-                        <DocumentCover doc={selected} className="rounded-[3px]" />
-                        <span className="shelf-endpaper shelf-desk-endpaper" />
+                        {landedId === selected.id && <DeskEdge tabs={tabs} onOpen={(mark) => readAt(selected, mark)} />}
+                        <span className="contents" aria-hidden="true">
+                          <DocumentCover doc={selected} className="rounded-[3px]" />
+                          <span className="shelf-endpaper shelf-desk-endpaper" />
+                        </span>
                         {/* The bookmark ribbon lies down the gutter as far as the reader has got;
                             mounted on landing so it unrolls once the book is open. */}
                         {landedId === selected.id && (selected.progressPercent ?? 0) > 0 && (
                           <span
+                            aria-hidden="true"
                             className="shelf-bookmark"
                             style={{ '--read': `${selected.progressPercent}%` } as React.CSSProperties}
                           />
@@ -687,12 +695,12 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, se
                   >
                     <DeskCard
                       doc={selected}
-                      themes={settings.activeThemes}
-                      terminologyColor={settings.terminologyColor}
+                      tabs={tabs}
                       folderName={library.folders.find((f) => f.id === selected.folderId)?.name}
                       folderMenuOpen={library.overlay?.kind === 'folderMenu' && library.overlay.docId === selected.id}
                       readRef={readRef}
                       onOpen={() => read(selected)}
+                      onOpenMark={(mark) => readAt(selected, mark)}
                       onOpenFocused={(focus) => read(selected, focus)}
                       onFolderMenu={(el) =>
                         library.setOverlay(library.overlay ? null : { kind: 'folderMenu', docId: selected.id, anchor: { el } })

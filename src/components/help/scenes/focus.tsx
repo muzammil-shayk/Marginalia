@@ -1,6 +1,6 @@
 /** Everything around the page steps back, and the tools come only when the pointer asks for them. */
 import React from 'react';
-import { Grip, Maximize2, Minimize2 } from '../../icons';
+import { Grip, Maximize2, Minimize2, SoundOff } from '../../icons';
 import { Bar, Key, Sep, Sweep, ToolIcon, type ToolId } from '../parts';
 import { fill, keyAway, mix, outCubic, pressKey, q, qq, setTool, sweep, type Scene } from '../stage';
 
@@ -39,8 +39,8 @@ export const focus: Scene = {
       <kbd>T</kbd> brings the tools in or puts them away.
     </>,
     'Drag the tools by their grip to either side of the window; they stay where you leave them.',
-    'Selecting words still opens the selection menu, and everything you mark is kept.'
-    // Background sound (white, pink and brown noise, rain): its line goes here once the app plays it.
+    'Selecting words still opens the selection menu, and everything you mark is kept.',
+    'The speaker button plays rain, a fan, a stream or soft noise while you read. Move the pointer to the top of the window to reach it; focus mode keeps its own sound and volume.'
   ],
   alt: 'A page of Moby-Dick with a sidebar and a toolbar around it. After the F key is pressed they slide away and the page moves to the middle. The pointer goes to the left edge, where a small column of tools fades in; Highlight is chosen and used on “a damp, drizzly November in my soul”. Then the tools fade out and only the page is left.',
   height: 450,
@@ -65,6 +65,9 @@ export const focus: Scene = {
         <Sep />
         <span className="hc-title title-hand">Moby-Dick</span>
         <span className="hc-tool">
+          <SoundOff />
+        </span>
+        <span className="hc-tool">
           <Maximize2 />
         </span>
       </Bar>
@@ -74,7 +77,6 @@ export const focus: Scene = {
         ))}
       </div>
       <Key k="F" />
-      {/* The corner beside this is free: the background sound's own control can stand here when it exists. */}
       <span className="hc-exit">
         <Minimize2 />
       </span>

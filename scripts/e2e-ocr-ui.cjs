@@ -93,8 +93,8 @@ async function run(store) {
   const twoInView = async () => {
     await until(`return document.querySelector('[data-page-number="1"][data-painted]');`);
     for (let i = 0; i < 12 && (await js(`return document.querySelector('[data-page-number="1"]').getBoundingClientRect().height;`)) > 380; i++) {
-      // The toolbar folds zoom into More at this width.
-      await js(`if (!document.querySelector('button[aria-label="Zoom out"]')) document.querySelector('[aria-label^="More:"]')?.click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector('button[aria-label="Zoom out"]')?.click(); return true;`);
+      // The toolbar folds zoom behind View at this width.
+      await js(`if (!document.querySelector('button[aria-label="Zoom out"]')) document.querySelector('[aria-label^="View:"]')?.click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector('button[aria-label="Zoom out"]')?.click(); return true;`);
       await sleep(150);
     }
     return until(`return document.querySelector('[data-page-number="2"][data-painted]');`);
@@ -160,11 +160,17 @@ async function run(store) {
   await keyTap('V');
 
   // 3. The toolbar panel: what OCR can and cannot do, and the rest of the document.
-  const opened = await js(`
-    const b = document.querySelector('button[aria-label="Make scanned pages selectable"]');
-    if (!b) return { button: false };
-    b.click();
+  /** The panel is opened from the More menu. */
+  const openPanel = `
+    document.querySelector('button[aria-label="More"]').click();
+    await new Promise((r) => setTimeout(r, 300));
+    const row = [...document.querySelectorAll('.pop button')].find((b) => b.textContent.startsWith('Make scanned pages selectable'));
+    row?.click();
     await new Promise((r) => setTimeout(r, 400));
+  `;
+  const opened = await js(`
+    ${openPanel}
+    if (!row) return { button: false };
     const panel = document.querySelector('[data-ocr-menu]');
     return { button: true, text: panel?.textContent ?? '', inApp: Boolean(panel?.closest('#app-container')) };
   `);
@@ -189,10 +195,9 @@ async function run(store) {
   await press('Tab', ['shift']);
   const stillIn = await inPanel();
   await press('Escape');
-  const back = await js(`return { closed: !document.querySelector('[data-ocr-menu]'), onButton: document.activeElement?.getAttribute('aria-label') === 'Make scanned pages selectable' };`);
-  check('Panel keyboard: focus moves in, Tab stays inside, Escape closes it back to its toolbar button', focusedIn && stillIn && back.closed && back.onButton, JSON.stringify({ focusedIn, stillIn, ...back }));
-  await js(`document.querySelector('button[aria-label="Make scanned pages selectable"]').click(); return true;`);
-  await sleep(400);
+  const back = await js(`return { closed: !document.querySelector('[data-ocr-menu]'), onButton: document.activeElement?.getAttribute('aria-label') === 'More' };`);
+  check('Panel keyboard: focus moves in, Tab stays inside, Escape closes it back to the More button', focusedIn && stillIn && back.closed && back.onButton, JSON.stringify({ focusedIn, stillIn, ...back }));
+  await js(`${openPanel} return true;`);
 
   await js(`[...document.querySelectorAll('[data-ocr-menu] button')].find((b) => b.textContent.includes('Make whole document selectable')).click(); return true;`);
   const progress = await until(`const t = document.querySelector('[data-ocr-menu] [role="status"]')?.textContent || ''; return /Reading page \\d of 6/.test(t) ? t : null;`, 15000);
