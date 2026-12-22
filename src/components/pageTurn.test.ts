@@ -6,7 +6,7 @@
 
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { angleAt, FADE_MS, FOLD, foldFrames, foldShade, STEP_WAIT_MAX_MS, stripPoses, TURN_FAILSAFE_MS, TURN_MS, TURN_WAIT_MAX_MS, turnFailsafeMs, TurnPrep, waitFor, type PreparedTurn, type TurnOptions } from './pageTurn';
+import { angleAt, FADE_MS, FOLD, foldFrames, foldShade, STEP_WAIT_MAX_MS, stripPoses, TURN_FAILSAFE_MS, TURN_MS, TURN_WAIT_MAX_MS, turnFailsafeMs, TurnPrep, waitFor, type PreparedTurn, type TurnOptions, watchReflow } from './pageTurn';
 
 test('a turn is quick (520-560 ms) and its overlay is gone 40 ms after, sooner for a fade or a shorter turn', () => {
   assert.ok(TURN_MS >= 520 && TURN_MS <= 560);
@@ -185,4 +185,18 @@ test('nothing is built while a turn plays, and no turn past the last page', asyn
   await new Promise((r) => setTimeout(r, 0));
   f.run();
   assert.deepEqual(f.built, ['-1']);
+});
+
+test('watchReflow: a font that finishes loading re-measures, like a window resize', () => {
+  const win = new EventTarget();
+  const fonts = new EventTarget();
+  let n = 0;
+  const stop = watchReflow(() => n++, win, fonts);
+  win.dispatchEvent(new Event('resize'));
+  fonts.dispatchEvent(new Event('loadingdone'));
+  assert.equal(n, 2);
+  stop();
+  win.dispatchEvent(new Event('resize'));
+  fonts.dispatchEvent(new Event('loadingdone'));
+  assert.equal(n, 2);
 });

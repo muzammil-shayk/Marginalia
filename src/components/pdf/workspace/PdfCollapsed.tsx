@@ -18,15 +18,17 @@ import { plural } from '../../../utils/plural';
 import { isTypingTarget } from '../workspaceKeys';
 import { COLLAPSE_HOTKEY, useCollapseState, type ReaderCollapseFilter } from '../../reader/useReaderCollapse';
 import { CollapseBar, CollapseFold } from '../../reader/CollapseParts';
+import type { PdfNavigation } from './usePdfNavigation';
 
 export function usePdfCollapse(deps: {
   annotations: Annotation[];
   pageCount: number;
   currentPage: number;
-  goToPage: (page: number, animate?: boolean) => void;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  nav: Pick<PdfNavigation, 'holdStill' | 'isHome' | 'landOn' | 'landOnStrip'>;
 }) {
-  const { annotations, pageCount, currentPage, goToPage, scrollRef } = deps;
+  const { annotations, pageCount, currentPage, scrollRef } = deps;
+  const { holdStill, isHome, landOn, landOnStrip } = deps.nav;
   const state = useCollapseState();
   const { on, setOn, filter, context, opened, setOpened } = state;
 
@@ -63,18 +65,20 @@ export function usePdfCollapse(deps: {
 
   /** The page to show on going in: where the reader was, or the next marked page after it. */
   const enterAt = useRef<number | null>(null);
+  const cameFrom = useRef(currentPage);
   const toggle = useCallback(() => {
     if (on) {
-      // Out: the whole document again, at the page the reader was looking at.
-      const page = pageInView(scrollRef.current) ?? currentPage;
+      // Out: the whole document again, at the page moved to, or where the reader came from.
       setOn(false);
-      window.setTimeout(() => goToPage(page, false), 60);
+      const unmoved = isHome(currentPage);
+      landOn(unmoved ? cameFrom.current : currentPage, 0, unmoved);
     } else {
-      enterAt.current = currentPage;
+      enterAt.current = cameFrom.current = currentPage;
+      holdStill();
       setOn(true);
     }
     setOpened(new Set());
-  }, [on, currentPage, goToPage, scrollRef, setOn, setOpened]);
+  }, [on, currentPage, holdStill, isHome, landOn, setOn, setOpened]);
   /** Lands on `enterAt`; PdfCollapsed calls it once the strips have their real sizes. */
   const land = useCallback(() => {
     const target = enterAt.current;
@@ -85,12 +89,13 @@ export function usePdfCollapse(deps: {
     const el = sections.find((s) => Number(s.dataset.collapsePage) >= target) ?? sections[sections.length - 1];
     if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 12;
     else root.scrollTop = 0;
-  }, [scrollRef]);
+    landOnStrip(el ? Number(el.dataset.collapsePage) : target);
+  }, [scrollRef, landOnStrip]);
 
   const readFrom = (page: number) => {
     setOn(false);
     setOpened(new Set());
-    window.setTimeout(() => goToPage(page, false), 60);
+    landOn(page);
   };
 
   // C opens and shuts it; never while typing, in a dialog, or with a modifier.
@@ -110,16 +115,6 @@ export function usePdfCollapse(deps: {
 }
 
 export type PdfCollapse = ReturnType<typeof usePdfCollapse>;
-
-/** The first collapsed page section still in view at the top of the scroller. */
-function pageInView(root: HTMLElement | null): number | null {
-  if (!root) return null;
-  const top = root.getBoundingClientRect().top;
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-collapse-page]'))) {
-    if (el.getBoundingClientRect().bottom > top + 8) return Number(el.dataset.collapsePage);
-  }
-  return null;
-}
 
 const NO_SIZES = new Map<number, { w: number; h: number }>();
 

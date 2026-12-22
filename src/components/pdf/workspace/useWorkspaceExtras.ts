@@ -32,7 +32,7 @@ export interface UseWorkspaceExtrasDeps {
   selection: Pick<WorkspaceSelection, 'editingId' | 'setSelectedId'>;
   view: Pick<WorkspaceView, 'currentPage' | 'pdf' | 'scrollRef'>;
   status: Pick<WorkspaceStatus, 'fileUrl' | 'setFailure' | 'setIsExporting'>;
-  nav: Pick<PdfNavigation, 'bookTurnRef' | 'goToPage' | 'pageRef' | 'reduceMotion' | 'scrollAnimation'>;
+  nav: Pick<PdfNavigation, 'bookTurnRef' | 'goToPage' | 'pageRef' | 'reduceMotion' | 'scrollAnimation' | 'yieldLanding'>;
   collapse: Pick<PdfCollapse, 'on' | 'readFrom'>;
 }
 
@@ -42,7 +42,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   const { editingId, setSelectedId } = deps.selection;
   const { currentPage, pdf, scrollRef } = deps.view;
   const { fileUrl, setFailure, setIsExporting } = deps.status;
-  const { bookTurnRef, goToPage, pageRef, reduceMotion, scrollAnimation } = deps.nav;
+  const { bookTurnRef, goToPage, pageRef, reduceMotion, scrollAnimation, yieldLanding } = deps.nav;
   const { collapse } = deps;
 
   /**
@@ -78,20 +78,8 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     // because this reported success.
     if (!container || !pageEl || pageEl.dataset.pageSized !== 'true') return false;
 
-    /**
-     * The page's top within the SCROLL CONTAINER's coordinates.
-     *
-     * `offsetTop` is measured from the nearest positioned ancestor, and nothing between the page
-     * and `<body>` is positioned — so it also counted the header and the toolbar above the
-     * viewer, about 135px that is not part of the scrollable content. Every jump over-scrolled by
-     * that much, which on a short window put the mark above the visible area entirely. Both
-     * elements share the same offsetParent, so subtracting the container's own offset cancels it.
-     */
-    // A strip (collapsed to marks) is positioned, so its page's offsetTop counts from the strip.
-    const pageTop = () =>
-      pageEl.closest('[data-band-top]')
-        ? pageEl.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
-        : pageEl.offsetTop - container.offsetTop;
+    // Measured on screen: `offsetTop` counts from a grid cell or a strip, not the scroll container.
+    const pageTop = () => pageEl.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
     const destination = () => {
       const raw = bounds
         ? pageTop() + bounds.y * pageEl.offsetHeight - container.clientHeight / 3
@@ -105,6 +93,8 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
       cancelAnimationFrame(scrollAnimation.current);
       scrollAnimation.current = null;
     }
+
+    yieldLanding();
 
     // Already comfortably in view: leave it where it is.
     if (bounds) {
@@ -210,6 +200,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
       // Not in sight: collapsed to marks, the document opens at that page; otherwise go (or turn) there.
       if (!range && collapse.on) return collapse.readFrom(i + 1);
       if (!range || !box) return goToPage(i + 1);
+      yieldLanding();
       const r = range.getBoundingClientRect();
       if (r.top >= box.top + 24 && r.bottom <= box.bottom - 72 && r.left >= box.left && r.right <= box.right) return;
       scrollRef.current!.scrollBy({

@@ -41,7 +41,7 @@ export interface WorkspaceToolbarProps {
   selection: Pick<WorkspaceSelection, 'openSubmenuFor' | 'setOpenSubmenuFor' | 'submenuClosedAt' | 'pendingSelection' | 'selectedId'>;
   view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'scale' | 'setScale' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'isExporting' | 'isPanelOpen' | 'setIsPanelOpen'>;
-  nav: Pick<PdfNavigation, 'fitPage' | 'fitWidth' | 'goToPage' | 'handleViewModeChange'>;
+  nav: Pick<PdfNavigation, 'fitPage' | 'fitWidth' | 'stepPage' | 'handleViewModeChange'>;
   extras: Pick<WorkspaceExtras, 'archive' | 'find' | 'handleExport' | 'unreadScans'>;
   pageEdits: Pick<PageEdits, 'isDeletingPage' | 'isInsertingPage' | 'setInsertPageMenuOpen'>;
   collapse: Pick<PdfCollapse, 'on' | 'toggle'>;
@@ -58,7 +58,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, setti
   const { openSubmenuFor, setOpenSubmenuFor, submenuClosedAt, pendingSelection, selectedId } = selection;
   const { currentPage, pageCount, scale, setScale, viewMode } = view;
   const { isExporting, isPanelOpen, setIsPanelOpen } = status;
-  const { fitPage, fitWidth, goToPage, handleViewModeChange } = nav;
+  const { fitPage, fitWidth, stepPage, handleViewModeChange } = nav;
   const { archive, find, handleExport } = extras;
   const { isDeletingPage, isInsertingPage, setInsertPageMenuOpen } = pageEdits;
   return (
@@ -175,7 +175,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, setti
         onFitPage={() => void fitPage()}
         currentPage={currentPage}
         pageCount={pageCount}
-        onGoToPage={goToPage}
+        onStepPage={stepPage}
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
         onInsertPage={() => setInsertPageMenuOpen(true)}

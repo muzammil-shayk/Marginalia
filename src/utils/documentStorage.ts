@@ -410,19 +410,30 @@ export interface ReadingState {
 }
 
 /**
- * The reader's last position in this document, or null if it has never been opened in the PDF
- * workspace. Kept on the server rather than in localStorage — see `ReadingState`'s definition on
+ * The reader's last position in this document, null if it has never been opened in the PDF
+ * workspace, undefined if the library could not be asked. Kept on the server rather than in localStorage — see `ReadingState`'s definition on
  * the server side (server.ts) for why that matters for the desktop build specifically.
  */
-export async function fetchReadingState(id: string): Promise<ReadingState | null> {
+export async function fetchReadingState(id: string): Promise<ReadingState | null | undefined> {
   try {
     const res = await fetch(`/api/documents/${id}/reading-state`);
-    if (!res.ok) return null;
+    if (!res.ok) return undefined;
     const body = await res.json();
     return body.readingState ?? null;
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+/** The same, asked again after each wait (ms) while the library does not answer. */
+export async function retryReadingState(id: string, closed: () => boolean, waits = [300, 1000, 3000, 6000]): Promise<ReadingState | null | undefined> {
+  let state = await fetchReadingState(id);
+  for (const wait of waits) {
+    if (state !== undefined || closed()) break;
+    await new Promise((r) => setTimeout(r, wait));
+    state = await fetchReadingState(id);
+  }
+  return state;
 }
 
 export async function saveReadingState(id: string, readingState: ReadingState): Promise<boolean> {

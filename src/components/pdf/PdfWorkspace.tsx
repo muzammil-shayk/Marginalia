@@ -16,6 +16,7 @@ import { pageToolFor } from './annotationModel';
 import type { PaletteSpot } from '../paletteSpot';
 import { usePdfCollapse } from './workspace/PdfCollapsed';
 import { useAutoOcr } from './workspace/useAutoOcr';
+import { usePageInView } from './workspace/usePageInView';
 import { BlackoutExportDialog } from './workspace/BlackoutExportDialog';
 import { ErrorDialog } from '../ErrorDialog';
 import { usePdfToolStyles } from './workspace/usePdfToolStyles';
@@ -101,10 +102,12 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
   const marking = useTextMarking({ settings, styles, marks, selection, scrollRef: view.scrollRef, startEditingId: mutations.startEditingId });
   const themePicker = useWorkspaceKeys({ settings, themeStore, styles, marks, selection, mutations, marking });
   const nav = usePdfNavigation({ tool, docId, jumpToPage, resumeReading, zoomTouchedRef, view });
-  const collapse = usePdfCollapse({ annotations: marks.annotations, pageCount: view.pageCount, currentPage: view.currentPage, goToPage: nav.goToPage, scrollRef: view.scrollRef });
+  const collapse = usePdfCollapse({ annotations: marks.annotations, pageCount: view.pageCount, currentPage: view.currentPage, scrollRef: view.scrollRef, nav });
   const extras = useWorkspaceExtras({ docId, documentTitle, isDark, onAddThemes, saver, settings, marks, selection, view, status, nav, collapse });
-  const pageEdits = usePageEdits({ docId, goToPage: nav.goToPage, saver, marks, view, status });
+  const pageEdits = usePageEdits({ docId, nav, saver, marks, view, status });
   const geometry = useMarkGeometry({ focusMode, marks, selection, view });
+  // Off in the book, where turns set the page; collapsed to marks, even the book scrolls.
+  usePageInView(view.scrollRef, nav.place, view.setCurrentPage, view.setReached, nav.onRelayout, !nav.bookOn || collapse.on, `${Boolean(view.pdf)}|${view.viewMode}|${collapse.on}`);
   useAutoOcr({ pdf: view.pdf, scrollRef: view.scrollRef, currentPage: view.currentPage });
   const { saveState, failure, setFailure } = status;
   const { archive, askRedact, setAskRedact, exportPdf, blackoutPages } = extras;

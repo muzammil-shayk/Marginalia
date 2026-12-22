@@ -8,11 +8,15 @@ import { flushSync } from 'react-dom';
 import { useReducedMotion } from 'motion/react';
 import { afterFirstFrame, isLiveMutation, playTurn, snapshotPage, turnDirection, waitFor, DRAW_NOW_EVENT, STEP_WAIT_MAX_MS, TURN_WAIT_MAX_MS, TurnPrep, type PageBox, type TurnDirection, type TurnOptions } from '../../pageTurn';
 import { bookStep } from './bookStep';
+import { keptDepth, pairStart, rowStart, sizedUpTo, stepRow } from './pageInView';
+import { pageRects, type Place } from './usePageInView';
 import { isTypingTarget } from '../workspaceKeys';
 import { isTextAnchored, type PdfTool } from '../annotationModel';
 import { useSwipeTurn } from '../../swipeTurn';
+import { createDebouncedSaver } from '../../../hooks/debouncedSaver';
+import { registerUnloadFlush } from '../../../hooks/unloadFlush';
 import {
-  fetchReadingState,
+  retryReadingState,
   saveReadingState,
   ReadingState,
   type PdfViewMode
@@ -31,19 +35,22 @@ import { fitScale, openingZoom } from './viewFit';
 import { openPageAt } from './openPage';
 import type { WorkspaceView } from './workspaceState';
 
+/** The keys that scroll a page up or down. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 export interface UsePdfNavigationDeps {
   docId: string;
   jumpToPage: number | undefined;
   resumeReading: boolean;
   zoomTouchedRef: React.RefObject<boolean>;
-  view: Pick<WorkspaceView, 'currentPage' | 'fittedRef' | 'pageCount' | 'pdf' | 'restoredPageRef' | 'scale' | 'scrollRef' | 'setCurrentPage' | 'setLayoutSettled' | 'setScale' | 'setViewMode' | 'viewMode'>;
+  view: Pick<WorkspaceView, 'currentPage' | 'fittedRef' | 'pageCount' | 'pdf' | 'restoredPageRef' | 'scale' | 'scrollRef' | 'setCurrentPage' | 'setReached' | 'setLayoutSettled' | 'setScale' | 'setViewMode' | 'viewMode'>;
   /** The armed tool: a drawing tool (pen, shapes, notes…) turns swiping off. */
   tool?: PdfTool;
 }
 
 export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const { tool, docId, jumpToPage, resumeReading, zoomTouchedRef } = deps;
-  const { currentPage, fittedRef, pageCount, pdf, restoredPageRef, scale, scrollRef, setCurrentPage, setLayoutSettled, setScale, setViewMode, viewMode } = deps.view;
+  const { currentPage, fittedRef, pageCount, pdf, restoredPageRef, scale, scrollRef, setCurrentPage, setReached, setLayoutSettled, setScale, setViewMode, viewMode } = deps.view;
 
   // ── Navigation & zoom ──
   /**
@@ -60,6 +67,8 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     return () => observer.disconnect();
   }, [pdf]);
   const bookOn = viewMode === 'spread' && areaWidth >= MIN_BOOK_WIDTH;
+  const bookOnRef = useRef(bookOn);
+  bookOnRef.current = bookOn;
   const bookRef = useRef<HTMLDivElement>(null);
   const turnRef = useRef<{ finish: () => void } | null>(null);
   useEffect(() => () => turnRef.current?.finish(), []);
@@ -67,11 +76,25 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   /** A turn's page until the leaf lands and `setCurrentPage` runs; re-renders before then must not undo it. */
   const pendingPage = useRef<number | null>(null);
   pageRef.current = pendingPage.current ?? currentPage;
+  /**
+   * The page the app itself put the reader on (page one on opening, a restored place, the next
+   * marked page on collapsing), until they leave it; then null. It is shown but never saved: only
+   * the reader changes the saved place.
+   */
+  const [home, setHome] = useState<number | null>(1);
+  const homeRef = useRef(home);
+  homeRef.current = home;
+  /** Whether `page` is where the app put the reader (in the book, the same pair). */
+  const isHome = useCallback(
+    (page: number) => homeRef.current !== null && (bookOnRef.current ? pairStart(page) === pairStart(homeRef.current) : page === homeRef.current),
+    []
+  );
   /** A turn waiting for its pages to paint: where it is going. Keys and swipes step on from here. */
   const pendingRef = useRef<{ page: number; cancel: () => void } | null>(null);
   useEffect(() => () => pendingRef.current?.cancel(), []);
   const pageEl = (n: number) => bookRef.current?.querySelector<HTMLElement>(`[data-page-number="${n}"]`) ?? null;
   const turnToPage = (page: number, animate: boolean, now = false) => {
+    landing.current?.();
     // The last turn's page has not reached React yet: render it now, so the pages this turn needs
     // (its neighbours) exist and the wait for paint below can see them.
     const pending = pendingPage.current;
@@ -82,6 +105,8 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     const book = bookRef.current;
     pendingRef.current?.cancel();
     pendingRef.current = null;
+    // Saved now, not once the leaf lands: the book may be closed before that.
+    if (animate) remember(pairStart(page));
     const to = Math.floor((page - 1) / 2);
     const targets = [2 * to + 1, 2 * to + 2].filter((n) => n <= pageCount).map(pageEl);
     const ready = () => targets.every((el) => el?.dataset.painted);
@@ -260,13 +285,148 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   // A sideways swipe (finger, pen, trackpad) turns the book too.
   useSwipeTurn(scrollRef, stepBook, bookOn, swipeBlocked);
 
-  const goToPage = useCallback((page: number, animate = true) => {
-    if (bookTurnRef.current) return bookTurnRef.current(page, animate);
-    scrollRef.current
-      ?.querySelector(`[data-page-number="${page}"]`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // In the book the page number is the open pair's left page, however the page was asked for.
+  useLayoutEffect(() => {
+    if (!bookOn) return;
+    setCurrentPage(pairStart);
+    // Progress counts the pair's right page too.
+    setReached(Math.min(pageCount, pairStart(currentPage) + 1));
+  }, [bookOn, currentPage, pageCount]);
+
+  const place = useRef<Place>({ pending: null, held: null, gliding: false, last: null });
+  /** Cancels the landing in wait. */
+  const landing = useRef<(() => void) | null>(null);
+
+  /** The scroller is now where a jump to `page` leaves it: it stays the page shown there. */
+  const hold = useCallback((page: number, top?: number) => {
+    const root = scrollRef.current;
+    if (!root) return;
+    place.current.held = { page, top: top ?? root.scrollTop, width: root.clientWidth, height: root.clientHeight };
+    place.current.gliding = false;
+    place.current.last = { page, fy: 0 };
     setCurrentPage(page);
   }, []);
+
+  const goToPage = useCallback((page: number, animate = true) => {
+    if (bookTurnRef.current) {
+      bookTurnRef.current(page, animate);
+      return page;
+    }
+    landing.current?.();
+    const root = scrollRef.current;
+    // Collapsed to marks, the page's section: a strip's own page element starts above the strip.
+    const el = root?.querySelector(`[data-collapse-page="${page}"]`) ?? root?.querySelector(`[data-page-number="${page}"]`);
+    // The row's first page, as the scroll will report it (and there may be no scroll at all).
+    const row = rowStart(pageRects(root), page);
+    if (root && el) {
+      const to = root.scrollTop + el.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      const top = Math.max(0, Math.min(to, root.scrollHeight - root.clientHeight));
+      hold(row, top);
+      place.current.gliding = animate && Math.abs(top - root.scrollTop) >= 2;
+      el.scrollIntoView({ behavior: animate ? 'smooth' : 'auto', block: 'start' });
+    } else setCurrentPage(row);
+    return row;
+  }, [hold]);
+
+  /** The toolbar's previous / next: one turn of the book, or one row of pages. */
+  const stepPage = useCallback(
+    (step: 1 | -1) => {
+      if (bookTurnRef.current) return stepBook(step);
+      const page = stepRow(pageRects(scrollRef.current), pageRef.current, step);
+      if (page !== null) goToPage(page);
+    },
+    [stepBook, goToPage]
+  );
+
+  /**
+   * Jumps to a page once the pages above it have their size at this zoom (at most 3 s): on open,
+   * and to keep the reading place across a zoom or a change of view. `fy`: how far down the page
+   * the window's top was. `unmoved`: the app's doing, not the reader's, so not saved (see `home`).
+   */
+  useEffect(() => () => landing.current?.(), []);
+  /** The reader scrolls away during the wait: the page shown is measured again from here on. */
+  const yieldLanding = useCallback(() => {
+    place.current.gliding = false;
+    if (!landing.current) return;
+    landing.current();
+    scrollRef.current?.dispatchEvent(new Event('scroll'));
+  }, []);
+  const landOn = useCallback(
+    (page: number, fy = 0, unmoved = false) => {
+      landing.current?.();
+      const root = scrollRef.current;
+      if (!root) return;
+      place.current.pending = { page, fy };
+      setHome(unmoved ? page : null);
+      // Shown and saved from now on, not only once landed. In the book this also draws its pair.
+      setCurrentPage(page);
+      // The reader scrolling first wins (not a mere click or key, which would lose the place).
+      const moved = ['wheel', 'touchmove'] as const;
+      // A key counts once it does scroll. (There are no scrollbars to drag: index.css hides them.)
+      let keyAt = -Infinity;
+      const onKey = (e: KeyboardEvent) => {
+        if (SCROLL_KEYS.has(e.key) && !isTypingTarget(e.target)) keyAt = performance.now();
+      };
+      const onScroll = () => {
+        if (performance.now() - keyAt < 500) yieldLanding();
+      };
+      let stop = () => {};
+      const cancel = () => {
+        stop();
+        place.current.pending = null;
+        landing.current = null;
+        moved.forEach((type) => root.removeEventListener(type, onMove, true));
+        window.removeEventListener('keydown', onKey, true);
+        root.removeEventListener('scroll', onScroll, true);
+      };
+      // Ctrl+wheel is a zoom, not a scroll; up from the very top goes nowhere.
+      const onMove = (e: Event) => {
+        const { ctrlKey, deltaY } = e as WheelEvent;
+        if (!ctrlKey && !(deltaY < 0 && root.scrollTop === 0)) yieldLanding();
+      };
+      moved.forEach((type) => root.addEventListener(type, onMove, true));
+      window.addEventListener('keydown', onKey, true);
+      root.addEventListener('scroll', onScroll, true);
+      // A frame first, so the page elements exist.
+      const frame = requestAnimationFrame(() => {
+        stop = waitFor(root, () => sizedUpTo(root, page), 3000, () => {
+          cancel();
+          const row = goToPage(page, false);
+          if (unmoved) setHome(row);
+          const box = pageRects(root).find((b) => b.page === page);
+          if (fy && box) {
+            root.scrollTop += keptDepth(fy, box.bottom - box.top, root.clientHeight);
+            if (place.current.held) place.current.held.top = root.scrollTop;
+          }
+          // Measured now, moved or not (nothing was while the landing waited).
+          root.dispatchEvent(new Event('scroll'));
+        });
+      });
+      stop = () => cancelAnimationFrame(frame);
+      landing.current = cancel;
+    },
+    [goToPage]
+  );
+
+  /** A pinch or Ctrl+wheel in progress: keeps the point under the pointer where it is. */
+  const pointer = useRef<{ release: () => void; timer: number } | null>(null);
+  useEffect(() => () => pointer.current?.release(), []);
+
+  // Zoom, fit and view switches (and the book folding into scrolling pairs in a narrow window)
+  // keep the page shown. The pointer's zoom keeps its own point.
+  const layoutKey = `${scale}|${viewMode}|${bookOn}`;
+  const zoomed = useRef(layoutKey);
+  useLayoutEffect(() => {
+    if (zoomed.current === layoutKey) return;
+    zoomed.current = layoutKey;
+    const root = scrollRef.current;
+    if (!root || !pdf || pointer.current) return;
+    const { pending, last } = place.current;
+    if (pending) return landOn(pending.page, pending.fy, isHome(pending.page));
+    const page = pageRef.current;
+    if (page === 1 && root.scrollTop === 0) return;
+    landOn(page, last?.page === page ? last.fy : 0, isHome(page));
+  }, [layoutKey]);
 
   /**
    * Opens a document at 125% zoom — the size most letter/A4-ish pages read comfortably at —
@@ -296,7 +456,8 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
 
     let cancelled = false;
     void pdf.getPage(1).then((page) => {
-      if (cancelled) return;
+      // The server's saved zoom may have landed while pdf.js was answering: it wins.
+      if (cancelled || fittedRef.current === docId) return;
       const unscaled = page.getViewport({ scale: 1 });
       fittedRef.current = docId;
       setScale(openingZoom(unscaled.width, container.clientWidth, DEFAULT_ZOOM));
@@ -312,17 +473,13 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     if (!pdf || pageCount === 0 || restoredPageRef.current === docId) return;
     restoredPageRef.current = docId;
     if (jumpToPage && jumpToPage >= 1 && jumpToPage <= pageCount) {
-      requestAnimationFrame(() => goToPage(jumpToPage, false));
+      landOn(jumpToPage);
       return;
     }
     if (!resumeReading) return;
     const stored = loadDocState(docId);
-    if (stored && stored.page > 1 && stored.page <= pageCount) {
-      // The page elements render synchronously off `pageCount`, but a frame gives layout a
-      // moment to settle before `scrollIntoView` measures it.
-      requestAnimationFrame(() => goToPage(stored.page, false));
-    }
-  }, [pdf, pageCount, docId, goToPage, resumeReading, jumpToPage]);
+    if (stored && stored.page > 1) landOn(Math.min(stored.page, pageCount), 0, true);
+  }, [pdf, pageCount, docId, landOn, resumeReading, jumpToPage]);
 
   /**
    * Fetches the server's saved reading position once per document — the durable copy, since it
@@ -330,13 +487,14 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
    * effect below once the page count is known, so an out-of-range page can be validated exactly
    * as the local restore effect above already does.
    */
-  const [remoteReadingState, setRemoteReadingState] = useState<ReadingState | null>(null);
-  const fetchedReadingStateFor = useRef<string | null>(null);
+  /** Undefined until the library answers (it may never); null when it has nothing saved. */
+  const [remoteReadingState, setRemoteReadingState] = useState<ReadingState | null>();
   useEffect(() => {
-    if (!docId || fetchedReadingStateFor.current === docId) return;
-    fetchedReadingStateFor.current = docId;
-    setRemoteReadingState(null);
-    void fetchReadingState(docId).then(setRemoteReadingState);
+    let closed = false;
+    void retryReadingState(docId, () => closed).then((state) => !closed && setRemoteReadingState(state));
+    return () => {
+      closed = true;
+    };
   }, [docId]);
 
   const appliedReadingStateFor = useRef<string | null>(null);
@@ -353,39 +511,49 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
       clampToWindow(remoteReadingState.viewMode, remoteReadingState.scale);
     }
     setLayoutSettled(true);
-    if (resumeReading && remoteReadingState.page > 1 && remoteReadingState.page <= pageCount) {
-      requestAnimationFrame(() => goToPage(remoteReadingState.page, false));
-    }
+    // A move the reader made before the answer came wins over it.
+    if (!isHome(pageRef.current) || pendingRef.current) return;
+    keptPage.current = remoteReadingState.page;
+    // Past the end (the book lost pages): its last page, which is then the place.
+    if (resumeReading && remoteReadingState.page > 1) landOn(Math.min(remoteReadingState.page, pageCount), 0, remoteReadingState.page <= pageCount);
     // The stored position is left as it is on a fresh open — the reader has not moved yet, and
     // overwriting page 1 over it here would destroy the very position Continue annotating needs.
-    if (resumeReading) saveDocState(docId, remoteReadingState);
-  }, [remoteReadingState, pageCount, docId, goToPage, resumeReading]);
+    saveDocState(docId, remoteReadingState);
+  }, [remoteReadingState, pageCount, docId, landOn, resumeReading]);
 
   /**
    * Remembers this document's zoom, page and view mode so reopening it resumes where the reader
    * left off — to localStorage immediately (fast, same-session cache) and to the server,
    * debounced, so scrolling through a book doesn't fire a write on every frame.
    */
-  /** Set the moment a fresh open actually leaves page one. See the save effect below. */
-  const movedRef = useRef(false);
+  /** The reader's own place: the page last saved, or the one the library answered with. */
+  const keptPage = useRef<number | null>(null);
+  const [saver] = useState(() => createDebouncedSaver<StoredDocState>({ save: (state) => saveReadingState(docId, state), delayMs: SAVE_DEBOUNCE_MS }));
+  // Closing the book (it mounts anew per document) or the window saves the last move at once.
   useEffect(() => {
-    if (fittedRef.current !== docId) return;
-    if (currentPage > 1) movedRef.current = true;
-
-    // A fresh open sits on page one having read nothing, so writing that as the position would
-    // erase wherever the reader actually stopped last time — the position Continue annotating
-    // exists to return to. Zoom and view mode are still recorded, since changing those IS an
-    // action the reader just took.
-    const keepStoredPage = !resumeReading && !movedRef.current;
-    const state: StoredDocState = {
-      scale,
-      page: keepStoredPage ? (loadDocState(docId)?.page ?? currentPage) : currentPage,
-      viewMode
+    const unregister = registerUnloadFlush(saver, (readingState) => ({ url: `/api/documents/${docId}/reading-state`, body: JSON.stringify({ readingState }) }));
+    return () => {
+      unregister();
+      void saver.flush();
     };
+  }, [saver, docId]);
+  /** Saves the zoom, the view and the page; without a page, the reader's own place stays. */
+  const remember = (page?: number) => {
+    keptPage.current = page ?? keptPage.current ?? loadDocState(docId)?.page ?? currentPage;
+    const state: StoredDocState = { scale, page: keptPage.current, viewMode };
     saveDocState(docId, state);
-    const timer = setTimeout(() => { void saveReadingState(docId, state); }, SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [scale, currentPage, viewMode, docId, resumeReading]);
+    saver.schedule(state);
+  };
+  useEffect(() => {
+    const moved = !isHome(currentPage);
+    if (moved) setHome(null);
+    if (fittedRef.current !== docId) return;
+    if (moved) return remember(currentPage);
+    // Where the app put the reader is not their place: writing it would erase wherever they
+    // stopped, all the more before the library has said where that was. Zoom and view mode are
+    // still recorded once the reader changes them.
+    if (remoteReadingState === null || (remoteReadingState && zoomTouchedRef.current)) remember();
+  }, [scale, currentPage, viewMode, docId, remoteReadingState, saver, home]);
 
   /**
    * A book or grid saved on a bigger screen opened too large on a small one (at 1366×768 the left
@@ -412,6 +580,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
 
   const fitWidth = useCallback(async () => {
     if (!pdf || !scrollRef.current) return;
+    zoomTouchedRef.current = true;
     const page = await pdf.getPage(currentPage);
     const unscaled = page.getViewport({ scale: 1 });
     setScale(Math.max(0.25, Math.min(5, (scrollRef.current.clientWidth - 48) / unscaled.width)));
@@ -446,13 +615,6 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   );
 
   /**
-   * Where the pointer was, in content coordinates, at the moment a wheel-zoom last changed
-   * `scale` — read once by the layout effect below and cleared, so a zoom the toolbar's buttons
-   * trigger (which never sets this) doesn't move the scroll position at all.
-   */
-  const wheelZoomAnchorRef = useRef<{ contentX: number; contentY: number; viewportX: number; viewportY: number; prevScale: number } | null>(null);
-
-  /**
    * Ctrl+wheel and trackpad pinch both zoom the page under the cursor — Chromium reports a
    * trackpad pinch as a wheel event with `ctrlKey` set, indistinguishable from a physical
    * Ctrl+scroll, so one handler covers both. The browser's own page-zoom gesture is suppressed
@@ -468,58 +630,83 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     const el = scrollRef.current;
     if (!el) return;
 
+    /** Remembers the spot under the pointer and puts it back each time the pages resize. */
+    const holdPoint = (x: number, y: number) => {
+      const pages = Array.from(el.querySelectorAll<HTMLElement>('[data-page-number]:not([data-offstage])'));
+      // The page under the pointer, else the nearest.
+      const away = (p: HTMLElement) => {
+        const r = p.getBoundingClientRect();
+        return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      };
+      const page = pages.sort((a, b) => away(a) - away(b))[0];
+      if (!page || !el.firstElementChild) return null;
+      const r = page.getBoundingClientRect();
+      const fx = (x - r.left) / r.width;
+      const fy = (y - r.top) / r.height;
+      const sizes = new ResizeObserver(() => {
+        const now = page.getBoundingClientRect();
+        el.scrollLeft += now.left + fx * now.width - x;
+        el.scrollTop += now.top + fy * now.height - y;
+      });
+      sizes.observe(el.firstElementChild);
+      return () => {
+        sizes.disconnect();
+        pointer.current = null;
+      };
+    };
+
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-
-      const rect = el.getBoundingClientRect();
-      const viewportX = e.clientX - rect.left;
-      const viewportY = e.clientY - rect.top;
-
-      setScale((prev) => {
-        const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev * Math.exp(-e.deltaY * 0.01)));
-        if (next === prev) return prev;
-        wheelZoomAnchorRef.current = {
-          contentX: el.scrollLeft + viewportX,
-          contentY: el.scrollTop + viewportY,
-          viewportX,
-          viewportY,
-          prevScale: prev
-        };
-        return next;
-      });
+      zoomTouchedRef.current = true;
+      if (pointer.current) window.clearTimeout(pointer.current.timer);
+      // During a restore there is no spot to hold yet: it lands at the new zoom instead.
+      const release = pointer.current?.release ?? (landing.current ? null : holdPoint(e.clientX, e.clientY));
+      // Held until the gesture pauses and the last resize has landed.
+      if (release) pointer.current = { release, timer: window.setTimeout(release, 500) };
+      setScale((prev) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev * Math.exp(-e.deltaY * 0.01))));
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
-  /**
-   * Restores the point under the cursor to the same screen position after a wheel-zoom resizes
-   * the pages — must run after layout so it measures the container at the new scale, not the one
-   * mid-transition.
-   */
-  useLayoutEffect(() => {
-    const anchor = wheelZoomAnchorRef.current;
-    const el = scrollRef.current;
-    wheelZoomAnchorRef.current = null;
-    if (!anchor || !el) return;
-    const ratio = scale / anchor.prevScale;
-    el.scrollLeft = anchor.contentX * ratio - anchor.viewportX;
-    el.scrollTop = anchor.contentY * ratio - anchor.viewportY;
-  }, [scale]);
+  /** Pages moved or resized without a scroll: whatever shows now, the reader has not moved. */
+  const onRelayout = useCallback((page: number, before: number) => {
+    if (isHome(before)) setHome(page);
+    setCurrentPage(page);
+  }, []);
+
+  /** The pages are about to be replaced (collapsed, or the PDF changed): nothing is measured until the next landing. */
+  const holdStill = useCallback(() => {
+    landing.current?.();
+    place.current.pending = { page: pageRef.current, fy: 0 };
+  }, []);
+
+  /** Collapsed: `page` is the strip shown. */
+  const landOnStrip = useCallback(
+    (page: number) => {
+      landing.current?.();
+      place.current.pending = null;
+      hold(page);
+      setHome(page);
+    },
+    [hold]
+  );
 
   /** The scroll animation in flight, so a new jump replaces it rather than fighting it. */
   const scrollAnimation = useRef<number | null>(null);
 
   /** From a grid: that page at reading size, one page in view (fit to width). */
   const openPage = useCallback(
-    (page: number) =>
-      openPageAt(page, { showSingle: () => handleViewModeChange('single'), setCurrentPage, scrollRoot: () => scrollRef.current }),
+    (page: number) => {
+      landing.current?.();
+      openPageAt(page, { showSingle: () => handleViewModeChange('single'), setCurrentPage, scrollRoot: () => scrollRef.current });
+    },
     [handleViewModeChange]
   );
 
-  return { bookOn, bookRef, bookTurnRef, fitPage, openPage, fitWidth, goToPage, handleViewModeChange, pageRef, reduceMotion, scrollAnimation };
+  return { bookOn, bookRef, bookTurnRef, fitPage, openPage, fitWidth, goToPage, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
 }
 
 export type PdfNavigation = ReturnType<typeof usePdfNavigation>;

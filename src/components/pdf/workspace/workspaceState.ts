@@ -64,6 +64,7 @@ export interface WorkspaceView {
   setViewMode: SetState<PdfViewMode>;
   currentPage: number;
   setCurrentPage: SetState<number>;
+  setReached: SetState<number>;
   fittedRef: React.RefObject<string | null>;
   restoredPageRef: React.RefObject<string | null>;
   layoutSettled: boolean;
@@ -103,11 +104,13 @@ export function useWorkspaceState(docId: string, focus: AnnotationFocus | undefi
   /** Guards the one-time restore of the last page read, the same way `fittedRef` guards zoom. */
   const restoredPageRef = useRef<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  /** The furthest page on screen: the last of the shown row, or of the pair (progress only). */
+  const [reached, setReached] = useState(1);
   // How far through the PDF the reader has got (page of pages), saved debounced by the hook.
   const reportProgress = useReadingProgress(docId);
   useEffect(() => {
-    if (pageCount > 0) reportProgress(currentPage, pageCount);
-  }, [currentPage, pageCount, reportProgress]);
+    if (pageCount > 0) reportProgress(Math.min(pageCount, Math.max(currentPage, reached)), pageCount);
+  }, [currentPage, reached, pageCount, reportProgress]);
 
   /**
    * The marks, behind an undo history.
@@ -208,7 +211,7 @@ export function useWorkspaceState(docId: string, focus: AnnotationFocus | undefi
     pendingSelection, setPendingSelection, selectionAnchor, setSelectionAnchor, openSubmenuFor, setOpenSubmenuFor, submenuClosedAt
   };
   const view: WorkspaceView = {
-    scrollRef, pdf, setPdf, pageCount, scale, setScale, viewMode, setViewMode, currentPage, setCurrentPage,
+    scrollRef, pdf, setPdf, pageCount, scale, setScale, viewMode, setViewMode, currentPage, setCurrentPage, setReached,
     fittedRef, restoredPageRef, layoutSettled, setLayoutSettled
   };
   const status: WorkspaceStatus = {

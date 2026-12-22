@@ -37,7 +37,7 @@ export interface WorkspacePopoversProps {
   mutations: Pick<MarkMutations, 'deleteAnnotation' | 'startEditing' | 'updateAnnotation'>;
   geometry: Pick<MarkGeometry, 'editing' | 'markRect' | 'popoverTopInset' | 'selectedMark'>;
   selection: Pick<WorkspaceSelection, 'pendingSelection' | 'selectionAnchor' | 'setSelectionAnchor' | 'setHoveredId' | 'setSelectedId'>;
-  view: Pick<WorkspaceView, 'layoutSettled' | 'pageCount' | 'scrollRef'>;
+  view: Pick<WorkspaceView, 'currentPage' | 'layoutSettled' | 'pageCount' | 'scrollRef'>;
   status: Pick<WorkspaceStatus, 'activeFocus' | 'setActiveFocus' | 'isLoaded'>;
   extras: Pick<WorkspaceExtras, 'markLinksFor' | 'scrollToAnnotation'>;
 }
@@ -50,7 +50,7 @@ export const WorkspacePopovers: React.FC<WorkspacePopoversProps> = ({ documentTi
   const { deleteAnnotation, startEditing, updateAnnotation } = mutations;
   const { editing, markRect, popoverTopInset, selectedMark } = geometry;
   const { pendingSelection, selectionAnchor, setSelectionAnchor, setHoveredId, setSelectedId } = selection;
-  const { layoutSettled, pageCount, scrollRef } = view;
+  const { currentPage, layoutSettled, pageCount, scrollRef } = view;
   const { activeFocus, setActiveFocus, isLoaded } = status;
   const { markLinksFor, scrollToAnnotation } = extras;
   return (
@@ -74,7 +74,7 @@ export const WorkspacePopovers: React.FC<WorkspacePopoversProps> = ({ documentTi
       )}
 
       {/* The page number, beside the scrollbar, while the reader is scrolling. */}
-      <ScrollPageIndicator containerRef={scrollRef} pageCount={pageCount} isDark={isDark} />
+      <ScrollPageIndicator containerRef={scrollRef} page={currentPage} pageCount={pageCount} isDark={isDark} />
 
       {/* Properties for whatever is selected: colour, thickness, comment, delete. */}
       {selectedMark && markRect && !editing && (

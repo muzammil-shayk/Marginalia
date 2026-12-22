@@ -9,6 +9,8 @@
  * 3. Fit page: the whole page fits the window, width and height.
  * 4. A book saved at a big zoom opens fitted to a small window.
  * 5. Text reader spread: a fold turn is gone within about 700 ms; key repeat moves one spread per press.
+ * 6. The page number in 1, 2, 4 and 6 page views, and Resume Reading landing on the saved page.
+ * 7. The saved page survives failed answers, page edits, collapsing, quick presses and closing mid-turn.
  * Also in book view: quick turns never skip a pair, a turn asked for during another starts within
  * about 350 ms, a turning leaf is never painted over by the old page's marks, and two quick
  * presses onto a cold pair never start the leaf on unpainted pages.
@@ -344,6 +346,522 @@ async function main() {
     ${folio}
   `);
   check('Text spread: key repeat moves one spread per press (four presses: pages 3–4 to 11–12)', repeat === '11', `left folio ${repeat}`);
+  // 5b. The tab grows from 97% as it opens. Measured on screen, the book's height then set its own
+  // top, and at some sizes the two chased each other until React gave up and the page went blank.
+  const grown = await js(`
+    const book = () => document.querySelector('.spread-book');
+    const tab = book().parentElement.parentElement;
+    for (let s = 0.97; s < 1 && book(); s += 0.00003) {
+      tab.style.transform = 'scale(' + s + ')';
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return { open: Boolean(book()), at: tab.style.transform };
+  `);
+  check('Text spread: it stays open at every size its opening animation passes through', grown.open, JSON.stringify(grown));
+
+  // --- page number ---
+  // 6. The page number (scroll pill and saved place) in 1, 2, 4 and 6 page views.
+  const long = await api('/documents', 'POST', { title: 'Long', text: 'Page 1', format: 'PDF', filename: 'long.pdf' });
+  await fetch(`${base}/api/documents/${long.id}/original?filename=long.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await samplePdf(24) });
+  const longSession = { currentScreen: 'workspace', analysisDoc: { title: long.title, text: '', format: 'PDF', docId: long.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
+  const openLong = async (session) => {
+    await win.loadURL(base);
+    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
+    await win.loadURL(base);
+  };
+  const savedPage = async () => (await api(`/documents/${long.id}/reading-state`)).readingState?.page;
+  /** Scrolls page `n` to the top; returns what the scroll pill says and the page saved after. */
+  const showPage = async (n) => {
+    const pill = await js(`
+      // From the top, so there is a scroll to show the pill.
+      document.querySelector('[data-page-number="1"]').scrollIntoView({ block: 'start' });
+      await new Promise((r) => setTimeout(r, 1200));
+      document.querySelector('[data-page-number="${n}"]').scrollIntoView({ block: 'start' });
+      await new Promise((r) => setTimeout(r, 300));
+      return [...document.querySelectorAll('div.fixed[aria-hidden]')].map((e) => e.textContent).find((t) => t.endsWith('/ 24')) ?? null;
+    `);
+    await sleep(1500);
+    return { pill, saved: await savedPage() };
+  };
+  await openLong(longSession);
+  await waitFor([TOOLBAR, '[data-page-number="24"][data-page-sized="true"]']);
+  await sleep(2000);
+  const openingScale = (await api(`/documents/${long.id}/reading-state`)).readingState.scale;
+  for (const [label, scrollTo, first] of [['1 page', 9, 9], ['4 pages', 10, 9], ['6 pages', 11, 10]]) {
+    await view(label);
+    await sleep(2000);
+    const got = await showPage(scrollTo);
+    check(`Page number, ${label}: the pill and the saved place say the first page of the top row`, got.pill === `${first} / 24` && got.saved === first, JSON.stringify(got));
+    await press('Next page');
+    const step = label === '1 page' ? 1 : label === '4 pages' ? 2 : 3;
+    let next = await savedPage();
+    // A slow computer takes longer to scroll and save.
+    for (const t0 = Date.now(); next !== first + step && Date.now() - t0 < 8000; next = await savedPage()) await sleep(200);
+    check(`Page number, ${label}: Next page moves one row`, next === first + step, `saved ${next}, expected ${first + step}`);
+  }
+  // In the book the number is the open pair's left page (6 pages left us on 13, the pair 13–14).
+  await view('2 pages');
+  await sleep(2500);
+  await press('Next page');
+  await sleep(2000);
+  const inBook = await js(`return [...document.querySelectorAll('.spread-book [data-page-number]:not([data-offstage])')].map((p) => Number(p.dataset.pageNumber));`);
+  const bookSaved = await savedPage();
+  check('Page number, 2 pages: the saved place is the left page of the open pair', inBook[0] === 15 && bookSaved === 15, JSON.stringify({ inBook, saved: bookSaved }));
+  // Resume Reading lands on the saved page, at the saved zoom.
+  // Set while the book is shut (an open one writes its own place back), then as after a relaunch.
+  await openLong({ ...longSession, currentScreen: 'home', analysisDoc: { ...longSession.analysisDoc, text: 'x' } });
+  await api(`/documents/${long.id}/reading-state`, 'PUT', { readingState: { scale: 0.9, page: 8, viewMode: 'single' } });
+  await js(`localStorage.clear(); return true;`);
+  await win.loadURL(base);
+  await js(`
+    const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Resume Reading'));
+    for (const t0 = performance.now(); !find() && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 100));
+    find().click();
+    return true;
+  `);
+  await sleep(5000);
+  const resumed = (await api(`/documents/${long.id}/reading-state`)).readingState;
+  check('Resume Reading opens on the saved page at the saved zoom', resumed.page === 8 && resumed.scale === 0.9, JSON.stringify(resumed));
+  // A plain open (not Resume) after a relaunch leaves the saved page alone, even when the saved
+  // zoom is the one the book would open at anyway (nothing then changes to trigger a second save).
+  for (const scale of [0.9, openingScale]) {
+    await openLong({ ...longSession, currentScreen: 'home' });
+    await api(`/documents/${long.id}/reading-state`, 'PUT', { readingState: { scale, page: 13, viewMode: 'single' } });
+    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(longSession))}); return true;`);
+    await win.loadURL(base);
+    await sleep(5000);
+    check(`A plain open keeps the saved page (saved zoom ${scale.toFixed(2)})`, (await savedPage()) === 13, `saved ${await savedPage()}`);
+  }
+  // Zoom, fit and view switches keep the page shown; grouping views show the row holding it.
+  /** A fresh book of `pages` pages opened in `viewMode`, its pages sized. */
+  const openBook = async (pages, viewMode = 'single', annotations = []) => {
+    const doc = await api('/documents', 'POST', { title: `Book ${pages} ${viewMode}`, text: 'Page 1', format: 'PDF', filename: 'b.pdf' });
+    await fetch(`${base}/api/documents/${doc.id}/original?filename=b.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await samplePdf(pages) });
+    if (annotations.length) await api(`/documents/${doc.id}/annotations`, 'PUT', { annotations });
+    await api(`/documents/${doc.id}/reading-state`, 'PUT', { readingState: { scale: 0.8, page: 1, viewMode } });
+    await openLong({ ...longSession, currentScreen: 'home' });
+    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify({ ...longSession, analysisDoc: { ...longSession.analysisDoc, title: doc.title, docId: doc.id } }))}); return true;`);
+    await win.loadURL(base);
+    await waitFor([TOOLBAR, '[data-page-number="1"][data-page-sized="true"]']);
+    await sleep(2000);
+    return doc.id;
+  };
+  const stateOf = async (id) => (await api(`/documents/${id}/reading-state`)).readingState;
+  const scrollToPage = (n) => js(`document.querySelector('[data-page-number="${n}"]').scrollIntoView({ block: 'start' }); return true;`);
+
+  const kept = await openBook(24);
+  await view('4 pages');
+  await sleep(2000);
+  await scrollToPage(11);
+  await sleep(1500);
+  const trail = [(await stateOf(kept)).page];
+  const after = async (act) => {
+    await act();
+    await sleep(2500);
+    trail.push((await stateOf(kept)).page);
+  };
+  await after(() => press('Zoom in'));
+  await after(() => press('Fit page'));
+  await after(() => view('1 page'));
+  await after(() => press('Zoom in'));
+  await after(() => view('2 pages'));
+  await after(() => view('1 page'));
+  await after(() => view('6 pages'));
+  check('Zoom, fit and view switches keep the page (11; in six pages, its row from 10)', trail.join() === '11,11,11,11,11,11,11,10', trail.join());
+
+  // Progress reaches 100% at the end of a book in every view, and no further than the row before it.
+  const percent = async (id) => {
+    const list = await api('/documents');
+    return (Array.isArray(list) ? list : list.documents).find((d) => d.id === id)?.progressPercent;
+  };
+  for (const [label, viewMode] of [['1 page', 'single'], ['4 pages', 'grid4'], ['6 pages', 'grid6'], ['2 pages', 'spread']]) {
+    const id = await openBook(8, viewMode);
+    const early = await percent(id);
+    if (viewMode === 'spread') for (let i = 0; i < 3; i++) { await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); return true;`); await sleep(1300); }
+    else await js(`const s = document.querySelector('[data-annotation-surface]'); s.scrollTop = s.scrollHeight; return true;`);
+    await sleep(3000);
+    const done = await percent(id);
+    check(`Progress, ${label}: 100% at the end of the book, not before`, done === 100 && !(early >= 100), JSON.stringify({ early, done }));
+  }
+
+  // A mark picked in the list is scrolled to in the grid views too (their cells are positioned).
+  for (const viewMode of ['grid4', 'grid6']) {
+    const hit = { id: 'g19', page: 19, kind: 'highlight', rects: [{ x: 0.2, y: 0.3, w: 0.4, h: 0.05 }], quote: 'q', color: '#b5527a', themeIds: ['love'], themeId: 'love', createdAt: new Date().toISOString() };
+    const id = await openBook(24, viewMode, [hit]);
+    await js(`document.querySelector('[title="Go to this mark"]').click(); return true;`);
+    await sleep(3000);
+    const at = await js(`
+      const a = document.querySelector('[data-annotation-surface]').getBoundingClientRect();
+      const p = document.querySelector('[data-page-number="19"]').getBoundingClientRect();
+      return { markTop: Math.round(p.top + 0.3 * p.height - a.top), height: Math.round(a.height) };
+    `);
+    const saved = (await stateOf(id)).page;
+    check(`Mark list, ${viewMode}: "Go to this mark" scrolls to the mark`, at.markTop >= 0 && at.markTop < at.height && saved > 1, JSON.stringify({ ...at, saved }));
+  }
+
+  // Collapsed to marks, Next and Previous go to the neighbouring marked page.
+  const mark = (page) => ({ id: `c${page}`, page, kind: 'highlight', rects: [{ x: 0.2, y: 0.3, w: 0.4, h: 0.05 }], quote: 'q', color: '#b5527a', themeIds: ['love'], themeId: 'love', createdAt: new Date().toISOString() });
+  const marked = await openBook(24, 'single', [3, 9, 20].map(mark));
+  await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })); return true;`);
+  await sleep(3000);
+  // On going in, the next marked page is the one shown; the place stays until the reader moves.
+  const toolbarPage = await js(`
+    const number = () => [...document.querySelectorAll('span')].map((e) => /^(\\d+) \\/ 24$/.exec(e.textContent)?.[1]).find(Boolean);
+    if (!number()) document.querySelector('[aria-label^="More:"]')?.click();
+    for (const t0 = performance.now(); !number() && performance.now() - t0 < 3000; ) await new Promise((r) => setTimeout(r, 50));
+    const n = Number(number());
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    return n;
+  `);
+  const visits = [toolbarPage, (await stateOf(marked)).page];
+  for (const button of ['Next page', 'Next page', 'Previous page', 'Previous page']) {
+    await press(button);
+    await sleep(2000);
+    visits.push((await stateOf(marked)).page);
+  }
+  check('Collapsed to marks: Next and Previous step through the marked pages', visits.join() === '3,1,9,20,9,3', visits.join());
+  // --- restore ---
+  // While a restore waits, nothing but the reader may change the page shown or saved.
+  /** A shut book of 60 pages, its place saved as given; `sized: false` pages keep a restore waiting its full 3 s. */
+  const shutBook = async (readingState, annotations = []) => {
+    const doc = await api('/documents', 'POST', { title: `Restore ${readingState.viewMode} ${readingState.page}`, text: 'Page 1', format: 'PDF', filename: 'r.pdf' });
+    await fetch(`${base}/api/documents/${doc.id}/original?filename=r.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await samplePdf(60) });
+    if (annotations.length) await api(`/documents/${doc.id}/annotations`, 'PUT', { annotations });
+    await openLong({ ...longSession, currentScreen: 'home', analysisDoc: { ...longSession.analysisDoc, text: 'x', title: doc.title, docId: doc.id } });
+    await api(`/documents/${doc.id}/reading-state`, 'PUT', { readingState: { scale: 0.8, ...readingState } });
+    return doc.id;
+  };
+  const savedIn = async (id) => (await api(`/documents/${id}/reading-state`)).readingState.page;
+  /** Resume Reading. `stall`: that page is said to be unsized for 2.5 s, as on a slow computer. */
+  const resume = (stall = 0, before = '') =>
+    js(`
+      ${before}
+      if (${stall}) {
+        const slow = new MutationObserver(() => document.querySelectorAll('[data-page-number="${stall}"][data-page-sized="true"]').forEach((el) => { el.dataset.pageSized = 'false'; }));
+        slow.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-page-sized'] });
+        setTimeout(() => slow.disconnect(), 2500);
+      }
+      const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Resume Reading'));
+      for (const t0 = performance.now(); !find() && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 50));
+      find().click();
+      for (const t0 = performance.now(); !document.querySelector('[data-page-number]') && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 20));
+      return true;
+    `);
+  const closeBook = () => js(`document.querySelector('[aria-label="Back to My Collections"]').click(); return true;`);
+  /** The page nearest the top of the window (in the book, the left page). */
+  const pageOnScreen = () =>
+    js(`
+      const top = document.querySelector('[data-annotation-surface]').getBoundingClientRect().top;
+      return Number([...document.querySelectorAll('[data-page-number]:not([data-offstage])')].map((p) => [Math.abs(p.getBoundingClientRect().top - top), p.dataset.pageNumber]).sort((a, b) => a[0] - b[0])[0][1]);
+    `);
+  /** Every page number the server held over the next `ms`. */
+  const savesDuring = async (id, ms) => {
+    const seen = new Set();
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(60)) seen.add(await savedIn(id));
+    return [...seen].join();
+  };
+
+  for (const viewMode of ['single', 'spread', 'grid4', 'grid6']) {
+    const id = await shutBook({ page: 31, viewMode });
+    // In the book the pages before the pair are its hidden neighbours, 29 and 30.
+    const stall = viewMode === 'spread' ? 29 : 1;
+    await resume(stall);
+    await sleep(1000);
+    const early = await savedIn(id);
+    // The toolbar's number (null while it is folded into the More menu).
+    const number = await js(`return [...document.querySelectorAll('span')].map((e) => e.textContent).find((t) => /^\\d+ \\/ 60$/.test(t)) ?? null;`);
+    const seen = await savesDuring(id, 4000);
+    check(`Resume, ${viewMode}: the saved page is never another one while the pages settle`, early === 31 && [null, '31 / 60'].includes(number) && seen === '31' && (await pageOnScreen()) === 31, JSON.stringify({ early, number, seen, shown: await pageOnScreen() }));
+    await openLong({ ...longSession, currentScreen: 'home', analysisDoc: { ...longSession.analysisDoc, text: 'x', title: 'Restore', docId: id } });
+    await js(`localStorage.clear(); return true;`);
+    await resume(stall);
+    await sleep(1500);
+    await closeBook();
+    await sleep(1500);
+    check(`Resume, ${viewMode}: closing before it settles keeps the saved page`, (await savedIn(id)) === 31, `saved ${await savedIn(id)}`);
+  }
+
+  // The saved place itself arrives late (1.5 s): the page the book opens on is not saved over it.
+  const late = await shutBook({ page: 31, viewMode: 'single' });
+  await resume(0, `const real = window.fetch; window.fetch = async (u, o) => { if (String(u).endsWith('/reading-state') && !o) await new Promise((r) => setTimeout(r, 1500)); return real(u, o); };`);
+  const lateSeen = await savesDuring(late, 4500);
+  check('Resume: a late answer from the library does not cost the saved page', lateSeen === '31' && (await pageOnScreen()) === 31, JSON.stringify({ lateSeen, shown: await pageOnScreen() }));
+
+  // What the reader does during the wait wins over the restore.
+  const key = (k) => `document.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }));`;
+  const whileWaiting = async (name, viewMode, stall, act, expected, annotations = [], scale = 0.8) => {
+    const id = await shutBook({ page: 31, viewMode, scale }, annotations);
+    await resume(stall);
+    await sleep(600);
+    await act();
+    await sleep(5000);
+    const got = await savedIn(id);
+    check(`Resume, ${name}`, got === expected && (await pageOnScreen()) === expected, JSON.stringify({ saved: got, shown: await pageOnScreen(), expected }));
+  };
+  await whileWaiting('a page turn during the wait stays', 'spread', 29, () => js(`${key('ArrowRight')} return true;`), 33);
+  await whileWaiting('Next page during the wait stays', 'single', 1, () => press('Next page'), 32);
+  await whileWaiting('a page opened from the grid during the wait stays', 'grid4', 1, () => js(`document.querySelector('[aria-label="Open page 2 at reading size"]').click(); return true;`), 2);
+  // A pinch, and a flick up with nothing above, are not a move.
+  const wheel = (o) => js(`document.querySelector('[data-annotation-surface]').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 600, clientY: 400, ...${JSON.stringify(o)} })); return true;`);
+  await whileWaiting('a pinch during the wait keeps the saved page', 'single', 1, () => wheel({ deltaY: -10, ctrlKey: true }), 31);
+  await whileWaiting('a flick up at the very top keeps the saved page', 'single', 1, () => wheel({ deltaY: -10 }), 31);
+  const hit = (page) => ({ id: `r${page}`, page, kind: 'highlight', rects: [{ x: 0.2, y: 0.05, w: 0.4, h: 0.05 }], quote: 'q', color: '#b5527a', themeIds: ['love'], themeId: 'love', createdAt: new Date().toISOString() });
+  await whileWaiting('a mark picked in the notes list during the wait stays', 'single', 1, () => js(`document.querySelector('[title="Go to this mark"]').click(); return true;`), 3, [hit(3)]);
+  // At 70% page 2's words are drawn already, so the hit is scrolled to (the lower half of page 1 stays in sight
+  // above it); at 150% it is jumped to by page.
+  for (const [scale, expected] of [[0.7, 1], [1.5, 2]]) {
+    await whileWaiting(`a Find hit during the wait stays (zoom ${scale})`, 'single', 1, () => js(`
+      const drawn = () => document.querySelector('[data-page-number="2"] .marginalia-text-layer')?.textContent;
+      for (const t0 = performance.now(); ${scale < 1} && !drawn() && performance.now() - t0 < 1500; ) await new Promise((r) => setTimeout(r, 20));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
+      const box = () => document.querySelector('input[aria-label^="Find"]');
+      for (const t0 = performance.now(); !box() && performance.now() - t0 < 1000; ) await new Promise((r) => setTimeout(r, 20));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box(), 'Page 2:');
+      box().dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    `), expected, [], scale);
+  }
+
+  const beyond = await shutBook({ page: 99, viewMode: 'single' });
+  await resume();
+  await sleep(4000);
+  const last = await savedIn(beyond);
+  check('Resume: a saved page past the end opens the last page', last === 60, `saved ${last}`);
+
+  // A move, then straight out: it is saved.
+  /** Scrolls to page `n` and returns once the app has seen it (its own quick copy says so), well before the 0.7 s save. */
+  const moveTo = (id, n) => js(`
+    document.querySelector('[data-page-number="${n}"]').scrollIntoView({ block: 'start' });
+    for (const t0 = performance.now(); JSON.parse(localStorage.getItem('marginalia_docstate_${id}')).page !== ${n} && performance.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 10));
+    return true;
+  `);
+  const hurried = await shutBook({ page: 31, viewMode: 'single' });
+  await resume();
+  await sleep(3000);
+  await moveTo(hurried, 20);
+  await closeBook();
+  // At once: sooner than the usual 0.7 s after a move.
+  await sleep(300);
+  check('A move just before closing the book is saved', (await savedIn(hurried)) === 20, `saved ${await savedIn(hurried)}`);
+  // The same with the window itself closing.
+  await resume();
+  await sleep(3000);
+  await moveTo(hurried, 40);
+  await win.loadURL(base);
+  await sleep(1000);
+  check('A move just before the window closes is saved', (await savedIn(hurried)) === 40, `saved ${await savedIn(hurried)}`);
+
+  // Narrower than two readable pages the book becomes scrolling pairs, and back: same place.
+  const width = Number(process.env.E2E_WIDTH) || 1366;
+  const bend = await shutBook({ page: 13, viewMode: 'spread' });
+  await resume();
+  await sleep(3000);
+  const bends = [];
+  for (const w of [680, 480, width]) {
+    await win.setSize(w, 768);
+    await sleep(2500);
+    bends.push(await savedIn(bend), await pageOnScreen());
+  }
+  check('2 pages: a narrower window and back keeps the page', bends.join() === '13,13,13,13,13,13', bends.join());
+
+  // Collapsed to marks and back.
+  const fold = () => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })); return true;`);
+  const folded = await shutBook({ page: 30, viewMode: 'single' }, [5, 30, 50].map(hit));
+  await resume();
+  await sleep(3000);
+  await fold();
+  await sleep(2500);
+  const inside = await savedIn(folded);
+  await fold();
+  await sleep(2500);
+  check('Collapse to marks and back keeps the page', inside === 30 && (await savedIn(folded)) === 30 && (await pageOnScreen()) === 30, JSON.stringify({ inside, saved: await savedIn(folded), shown: await pageOnScreen() }));
+  // Enough strips that they scroll.
+  const foldedBook = await shutBook({ page: 5, viewMode: 'spread' }, [5, 8, 12, 16, 20, 24, 30, 40, 50].map(hit));
+  await resume();
+  await sleep(3000);
+  await fold();
+  await sleep(2500);
+  await js(`const s = document.querySelector('[data-annotation-surface]'); s.scrollTop = s.scrollHeight; return true;`);
+  await sleep(1500);
+  const read = [await savedIn(foldedBook)];
+  await fold();
+  await sleep(2500);
+  read.push(await savedIn(foldedBook), await pageOnScreen());
+  check('2 pages, collapsed: the strip scrolled to is where the book opens again', read.join() === '49,49,49', read.join());
+  // --- lost place ---
+  // What used to put another page over the saved one.
+  const VIEWS = ['single', 'spread', 'grid4', 'grid6'];
+  /** Changes how the library answers the open book's "where was the reader?": `answer(ask, n)`, the nth time asked. */
+  const placeAnswers = (answer) => `const real = window.fetch; let asked = 0; window.fetch = (u, o) => (String(u).endsWith('/reading-state') && !o?.method && document.querySelector('[data-annotation-surface]') ? (${answer})(() => real(u, o), ++asked) : real(u, o));`;
+  const noAnswer = `Promise.resolve(new Response('{}', { status: 500 }))`;
+  const landed = async (name, id, expected, seen) => {
+    const got = { saved: await savedIn(id), shown: await pageOnScreen(), seen };
+    check(name, got.saved === expected && got.shown === expected && (seen === undefined || seen === String(expected)), JSON.stringify({ ...got, expected }));
+  };
+  const clickNow = (label) => `[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('${label}')).click();`;
+
+  for (const viewMode of VIEWS) {
+    const id = await shutBook({ page: 31, viewMode });
+    await resume(0, placeAnswers(`(ask, n) => (n === 1 ? ${noAnswer} : ask())`));
+    await landed(`Lost place, ${viewMode}: one failed answer from the library does not cost the saved page`, id, 31, await savesDuring(id, 5000));
+  }
+  for (const [how, answer] of [['never comes', '() => new Promise(() => {})'], ['always fails', `() => ${noAnswer}`]]) {
+    const id = await shutBook({ page: 31, viewMode: 'single' });
+    await resume(0, placeAnswers(answer));
+    const untouched = await savesDuring(id, 3000);
+    await press('Next page');
+    await sleep(2000);
+    const moved = await savedIn(id);
+    check(`Lost place: an answer that ${how} saves nothing until the reader moves, then the move`, untouched === '31' && moved === 2, JSON.stringify({ untouched, moved }));
+  }
+  const early = await shutBook({ page: 31, viewMode: 'single' });
+  await resume(0, placeAnswers('async (ask) => { await new Promise((r) => setTimeout(r, 2500)); return ask(); }'));
+  await sleep(800);
+  await press('Next page');
+  await sleep(5000);
+  await landed('Lost place: a move made before a late answer stays', early, 2);
+
+  // Deleting and inserting a page: the book is loaded again, and opens at the page that took its place.
+  // Not the page the book opened on, so the place itself changes.
+  // `slow`: the changed PDF takes that long to arrive, longer than a landing waits.
+  for (const [viewMode, page, expected, slow = 0] of [['single', 32, 32], ['spread', 32, 31], ['grid4', 33, 33], ['grid6', 34, 34], ['single', 32, 32, 4000]]) {
+    const id = await shutBook({ page: 31, viewMode });
+    await resume();
+    await sleep(3000);
+    await js(`
+      const real = window.fetch;
+      window.fetch = async (u, o) => { if (String(u?.url ?? u).includes('/original')) await new Promise((r) => setTimeout(r, ${slow})); return real(u, o); };
+      const page = document.querySelector('[data-page-number="${page}"]');
+      page.querySelector('[aria-label="Delete page ${page}"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+      [...page.querySelectorAll('button')].find((b) => b.textContent === 'Delete').click();
+      return true;
+    `);
+    const seen = (await savesDuring(id, 5000 + slow)).split(',').filter((n) => n !== '31' || expected === 31).join();
+    await landed(`Lost place, ${viewMode}: deleting page ${page} stays there${slow ? ' (slow to load again)' : ''}`, id, expected, seen);
+  }
+  for (const [viewMode, expected] of [['single', 32], ['spread', 31], ['grid4', 31], ['grid6', 31]]) {
+    const id = await shutBook({ page: 31, viewMode });
+    await resume();
+    await sleep(3000);
+    await press('Insert or delete a page');
+    await js(`const insert = () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Insert');
+      for (const t0 = performance.now(); !insert() && performance.now() - t0 < 3000; ) await new Promise((r) => setTimeout(r, 50));
+      insert().click(); return true;`);
+    const seen = (await savesDuring(id, 5000)).split(',').filter((n) => n !== '31' || expected === 31).join();
+    await landed(`Lost place, ${viewMode}: inserting a page after 31 stays there`, id, expected, seen);
+  }
+
+  // Collapsed from a page without marks: the next marked page is shown, the place is not moved.
+  const shownNumber = () => js(`
+    const top = document.querySelector('[data-annotation-surface]').getBoundingClientRect().top;
+    const s = [...document.querySelectorAll('[data-collapse-page]')].map((p) => [Math.abs(p.getBoundingClientRect().top - top), p.dataset.collapsePage]).sort((a, b) => a[0] - b[0])[0];
+    return Number(s?.[1]);
+  `);
+  const strips = [5, 8, 12, 16, 24, 31, 40, 44, 48, 52, 56, 60].map(hit);
+  for (const [viewMode, from] of [['single', 20], ['spread', 19], ['grid4', 19], ['grid6', 19]]) {
+    const id = await shutBook({ page: from, viewMode }, strips);
+    await resume();
+    await sleep(3000);
+    await fold();
+    const inFold = await savesDuring(id, 2500);
+    const next = await shownNumber();
+    await fold();
+    const out = await savesDuring(id, 3000);
+    check(`Lost place, ${viewMode}: collapsing from a page without marks and back keeps it`, inFold === String(from) && next === 24 && out === String(from) && (await pageOnScreen()) === from, JSON.stringify({ inFold, next, out, shown: await pageOnScreen() }));
+  }
+  // Few strips, so the one landed on cannot reach the top; opening the notes panel then moves things about.
+  const panelled = await shutBook({ page: 20, viewMode: 'single' }, [5, 31, 50].map(hit));
+  await resume();
+  await sleep(3000);
+  await fold();
+  await sleep(2000);
+  await press('Show marks panel');
+  const withPanel = await savesDuring(panelled, 2500);
+  check('Lost place: opening the marks panel while collapsed does not move the place', withPanel === '20', withPanel);
+  const readOn = await shutBook({ page: 20, viewMode: 'single' }, strips);
+  await resume();
+  await sleep(3000);
+  await fold();
+  await sleep(2000);
+  await press('Next page');
+  await sleep(2000);
+  const inStrips = await savedIn(readOn);
+  await fold();
+  await sleep(3000);
+  check('Lost place: a move made while collapsed is kept', inStrips === 31 && (await savedIn(readOn)) === 31 && (await pageOnScreen()) === 31, JSON.stringify({ inStrips, saved: await savedIn(readOn), shown: await pageOnScreen() }));
+  // "Open page" on the strip landed on: chosen by the reader, though the number does not change.
+  const chosen = await shutBook({ page: 20, viewMode: 'single' }, strips);
+  await resume();
+  await sleep(3000);
+  await fold();
+  await sleep(2000);
+  await js(`document.querySelector('[data-collapse-page="24"] .collapse-fold-read').click(); return true;`);
+  await sleep(3000);
+  await landed('Lost place: a page opened from its strip is the new place', chosen, 24);
+
+  // Quick presses: each one a row further, however far the last one's scroll has got.
+  for (const [viewMode, expected] of [['single', 34], ['grid4', 37], ['grid6', 40]]) {
+    for (const gap of [60, 90, 120]) {
+      const id = await shutBook({ page: 31, viewMode });
+      await resume();
+      await sleep(3000);
+      await press('Next page');
+      await sleep(1500);
+      await press('Previous page');
+      await sleep(1500);
+      // The More menu, where the button sits in a narrow window, stays open for all three.
+      await js(`
+        const inline = [...document.querySelectorAll('button')].some((b) => (b.getAttribute('aria-label') || '').startsWith('Next page'));
+        if (!inline) { document.querySelector('[aria-label^="More:"]').click(); await new Promise((r) => setTimeout(r, 300)); }
+        for (let i = 0; i < 3; i++) { ${clickNow('Next page')} await new Promise((r) => setTimeout(r, ${gap})); }
+        return true;
+      `);
+      await sleep(2500);
+      await landed(`Lost place, ${viewMode}: three Next presses ${gap} ms apart move three rows`, id, expected);
+    }
+  }
+
+  // The keyboard scrolls during the wait: that is a move too.
+  const keyed = await shutBook({ page: 31, viewMode: 'single' });
+  await resume(1);
+  await sleep(600);
+  await js(`document.querySelector('[data-page-number="1"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); document.querySelector('[data-annotation-surface]').focus(); return true;`);
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'PageDown' });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'PageDown' });
+  await sleep(5000);
+  const keyedAt = { saved: await savedIn(keyed), shown: await pageOnScreen() };
+  check('Lost place: Page Down during the wait stays', keyedAt.saved === keyedAt.shown && keyedAt.shown < 5, JSON.stringify(keyedAt));
+
+  // Closing while the leaf is still turning: the page it turns to is saved.
+  const turned = await shutBook({ page: 31, viewMode: 'spread' });
+  await resume();
+  await sleep(3000);
+  await js(`${key('ArrowRight')} await new Promise((r) => setTimeout(r, 150)); ${clickNow('Back to My Collections')} return true;`);
+  await sleep(1000);
+  check('Lost place: closing during a page turn saves the page turned to', (await savedIn(turned)) === 33, `saved ${await savedIn(turned)}`);
+
+  // The window closing writes its last page just after the new one has read the old: it is not written back.
+  const raced = await shutBook({ page: 31, viewMode: 'single' });
+  await resume();
+  await api(`/documents/${raced}/reading-state`, 'PUT', { readingState: { scale: 0.8, page: 40, viewMode: 'single' } });
+  await sleep(4000);
+  check('Lost place: a restored page the reader has not moved from is never saved', (await savedIn(raced)) === 40, `saved ${await savedIn(raced)}`);
+
+  // A page takes its size in the very frame the reader scrolls: still the reader's move.
+  const same = await shutBook({ page: 31, viewMode: 'single' });
+  await resume();
+  await sleep(3000);
+  await js(`
+    document.querySelector('[data-page-number="32"]').scrollIntoView({ block: 'start' });
+    document.querySelector('[data-page-number="60"]').style.height = '700px';
+    return true;
+  `);
+  await sleep(2000);
+  await landed('Lost place: a move in the same frame as a resize is saved', same, 32);
+  // --- end lost place ---
+  // --- end page number ---
 
   win.destroy();
   fs.rmSync(store, { recursive: true, force: true });

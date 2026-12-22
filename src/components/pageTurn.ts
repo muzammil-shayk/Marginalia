@@ -542,12 +542,25 @@ export function waitFor(root: HTMLElement, ready: () => boolean, maxMs: number, 
   const observer = new MutationObserver(() => {
     if (ready()) finish();
   });
-  observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['data-painted'] });
+  observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['data-painted', 'data-page-sized'] });
   const timer = window.setTimeout(finish, maxMs);
   if (ready()) finish();
   return () => {
     done = true;
     observer.disconnect();
     window.clearTimeout(timer);
+  };
+}
+
+/**
+ * Calls `changed` when the text may have flowed again without React hearing of it: the window
+ * resized, or a web font finished loading.
+ */
+export function watchReflow(changed: () => void, win: EventTarget = window, fonts: EventTarget = document.fonts): () => void {
+  win.addEventListener('resize', changed);
+  fonts.addEventListener('loadingdone', changed);
+  return () => {
+    win.removeEventListener('resize', changed);
+    fonts.removeEventListener('loadingdone', changed);
   };
 }

@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Annotation, asPdfMarks } from '../annotationModel';
 import { runPageOperation, type DebouncedSaver } from '../../../hooks/debouncedSaver';
 import {
@@ -13,21 +14,23 @@ import {
   PageInsertHeight,
   PageInsertPlacement
 } from '../../../utils/documentStorage';
+import type { PdfNavigation } from './usePdfNavigation';
 import type { WorkspaceMarks, WorkspaceStatus, WorkspaceView } from './workspaceState';
 
 export interface UsePageEditsDeps {
   docId: string;
-  goToPage: (page: number, animate?: boolean) => void;
+  nav: Pick<PdfNavigation, 'holdStill' | 'isHome' | 'landOn'>;
   saver: DebouncedSaver<Annotation[]>;
   marks: Pick<WorkspaceMarks, 'pageOpBusyRef' | 'resetAnnotations'>;
-  view: Pick<WorkspaceView, 'currentPage' | 'pageCount'>;
+  view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'pdf'>;
   status: Pick<WorkspaceStatus, 'setFailure' | 'setFileVersion'>;
 }
 
 export function usePageEdits(deps: UsePageEditsDeps) {
-  const { docId, goToPage, saver } = deps;
+  const { docId, saver } = deps;
+  const { holdStill, isHome, landOn } = deps.nav;
   const { pageOpBusyRef, resetAnnotations } = deps.marks;
-  const { currentPage, pageCount } = deps.view;
+  const { currentPage, pageCount, pdf } = deps.view;
   const { setFailure, setFileVersion } = deps.status;
 
   // ── Insert page ──
@@ -35,16 +38,23 @@ export function usePageEdits(deps: UsePageEditsDeps) {
   const [insertPlacement, setInsertPlacement] = useState<PageInsertPlacement>('after');
   const [insertHeight, setInsertHeight] = useState<PageInsertHeight>('full');
   const [isInsertingPage, setIsInsertingPage] = useState(false);
-  /** Set once an insert succeeds; applied by the effect below once the reloaded PDF actually
-   *  reports enough pages to scroll to — reloading is asynchronous, so this can't happen inline. */
-  const [pendingPageJump, setPendingPageJump] = useState<number | null>(null);
+  /** Where to open the changed PDF, set once an insert or delete succeeds; applied by the effect
+   *  below when that PDF is in. Until then the old one (`old`) is still open, and then none is. */
+  const [pendingPageJump, setPendingPageJump] = useState<{ page: number; old: PDFDocumentProxy | null } | null>(null);
+  const jumpInto = useCallback(
+    (page: number) => {
+      holdStill();
+      setPendingPageJump({ page, old: pdf });
+    },
+    [holdStill, pdf]
+  );
 
   useEffect(() => {
-    if (pendingPageJump === null || pageCount < pendingPageJump) return;
-    const target = pendingPageJump;
+    if (!pendingPageJump || !pdf || pdf === pendingPageJump.old) return;
+    const page = Math.min(pendingPageJump.page, pageCount);
     setPendingPageJump(null);
-    requestAnimationFrame(() => goToPage(target));
-  }, [pendingPageJump, pageCount, goToPage]);
+    landOn(page, 0, isHome(page));
+  }, [pendingPageJump, pdf, pageCount, isHome, landOn]);
 
   /** Re-reads the marks the server just renumbered. */
   const reloadMarks = useCallback(async () => {
@@ -76,12 +86,12 @@ export function usePageEdits(deps: UsePageEditsDeps) {
       setFileVersion((v) => v + 1);
       if (!outcome.reloaded) setFailure('The page was added, but this document\'s marks could not be re-read. Reopen it before marking anything else — nothing more is saved until you do.');
       setInsertPageMenuOpen(false);
-      if (outcome.result.insertedPages.length) setPendingPageJump(outcome.result.insertedPages[0]);
+      if (outcome.result.insertedPages.length) jumpInto(outcome.result.insertedPages[0]);
     } finally {
       pageOpBusyRef.current = false;
       setIsInsertingPage(false);
     }
-  }, [docId, insertPlacement, insertHeight, currentPage, resetAnnotations, saver, reloadMarks]);
+  }, [docId, insertPlacement, insertHeight, currentPage, jumpInto, resetAnnotations, saver, reloadMarks]);
 
   /** Guards against a double-fire while a delete is in flight — the corner button's own inline
    *  confirm (see PdfPage.tsx) is the only confirmation now; there is no modal step above it. */
@@ -111,13 +121,13 @@ export function usePageEdits(deps: UsePageEditsDeps) {
         setFileVersion((v) => v + 1);
         if (!outcome.reloaded) setFailure('The page was deleted, but this document\'s marks could not be re-read. Reopen it before marking anything else — nothing more is saved until you do.');
         // The page that took the deleted one's place, or the new last page if it was the last one.
-        setPendingPageJump(Math.min(pageNumber, outcome.result.pageCount));
+        jumpInto(Math.min(pageNumber, outcome.result.pageCount));
       } finally {
         pageOpBusyRef.current = false;
         setIsDeletingPage(false);
       }
     },
-    [docId, isDeletingPage, resetAnnotations, saver, reloadMarks]
+    [docId, isDeletingPage, jumpInto, resetAnnotations, saver, reloadMarks]
   );
 
   return { handleDeletePage, handleInsertPage, insertHeight, insertPageMenuOpen, insertPlacement, isDeletingPage, isInsertingPage, setInsertHeight, setInsertPageMenuOpen, setInsertPlacement };

@@ -17,10 +17,7 @@ import type { PdfNavigation } from './usePdfNavigation';
 import type { WorkspaceExtras } from './useWorkspaceExtras';
 import type { PageEdits } from './usePageEdits';
 import { PdfCollapsed, type PdfCollapse } from './PdfCollapsed';
-
-/** Book view: the open pair is set by turns only; a page crossing the window's middle (often a
- *  turn behind, as it mounts) must not move it back. */
-const ignoreVisible = () => {};
+import { pairStart } from './pageInView';
 
 /** What the page itself acts as: Black it out's mode stands in for the mask tool. */
 export interface PageTools {
@@ -38,7 +35,7 @@ export interface WorkspaceBodyProps {
   mutations: Pick<MarkMutations, 'createAnnotation' | 'deleteAnnotation' | 'retagAnnotation' | 'startEditing' | 'updateAnnotation'>;
   geometry: Pick<MarkGeometry, 'byPage'>;
   selection: Pick<WorkspaceSelection, 'hoveredId' | 'setHoveredId' | 'selectedId' | 'setSelectedId'>;
-  view: Pick<WorkspaceView, 'currentPage' | 'setCurrentPage' | 'pageCount' | 'pdf' | 'scale' | 'scrollRef' | 'viewMode'>;
+  view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'pdf' | 'scale' | 'scrollRef' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'isPanelOpen' | 'loadError'>;
   nav: Pick<PdfNavigation, 'openPage' | 'bookOn' | 'bookRef' | 'goToPage'>;
   extras: Pick<WorkspaceExtras, 'scrollToAnnotation'>;
@@ -53,7 +50,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
   const { createAnnotation, deleteAnnotation, retagAnnotation, startEditing, updateAnnotation } = mutations;
   const { byPage } = geometry;
   const { hoveredId, setHoveredId, selectedId, setSelectedId } = selection;
-  const { currentPage, setCurrentPage, pageCount, pdf, scale, scrollRef, viewMode } = view;
+  const { currentPage, pageCount, pdf, scale, scrollRef, viewMode } = view;
   const { isPanelOpen, loadError } = status;
   const { openPage, bookOn, bookRef, goToPage } = nav;
   const { scrollToAnnotation } = extras;
@@ -113,7 +110,6 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
                 onEdit={startEditing}
                 onUpdate={updateAnnotation}
                 onHover={setHoveredId}
-                onVisible={bookOn ? ignoreVisible : setCurrentPage}
                 onDeletePage={pageCount > 1 ? () => void handleDeletePage(pageNumber) : undefined}
               />
             );
@@ -127,7 +123,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
             // (its own AnnotationLayer, its own coordinate space) is unaffected by how it's laid
             // out among its neighbours, so this is purely a container change.
             if (bookOn) {
-              const first = Math.floor((currentPage - 1) / 2) * 2 + 1;
+              const first = pairStart(currentPage);
               const pair = [first, first + 1].filter((n) => n <= pageCount);
               // The pairs either side, drawn ahead and kept offstage in the same parent, so a turn
               // shows finished pages and React keeps each page (and its canvas) as it moves into view.

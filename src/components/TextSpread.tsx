@@ -9,7 +9,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronLeft, ChevronRight } from './icons';
-import { clampSpread, columnAt, isLiveMutation, pageCountFor, playTurn, snapshotPage, turnDirection, TurnPrep, type PageBox, type TurnDirection, type TurnOptions } from './pageTurn';
+import { clampSpread, columnAt, isLiveMutation, pageCountFor, playTurn, snapshotPage, turnDirection, TurnPrep, watchReflow, type PageBox, type TurnDirection, type TurnOptions } from './pageTurn';
 import { isTypingTarget } from './pdf/workspaceKeys';
 import { useSwipeTurn } from './swipeTurn';
 
@@ -57,6 +57,14 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   const hostRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<HTMLDivElement>(null);
   const flowEl = useRef<HTMLDivElement | null>(null);
+  // One function for good: a new one every render would tell the reader the flow left and came back.
+  const setFlow = useCallback(
+    (el: HTMLDivElement | null) => {
+      flowEl.current = el;
+      flowRef(el);
+    },
+    [flowRef]
+  );
   const [geo, setGeo] = useState<Geometry | null>(null);
   const [pages, setPages] = useState(1);
   const [spread, setSpread] = useState(0);
@@ -68,21 +76,20 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   const placedInitial = useRef(false);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => {
-    const onResize = () => setTick((n) => n + 1);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+  useEffect(() => watchReflow(() => setTick((n) => n + 1)), []);
 
   // Geometry and page count follow the window and the content; read after every render (cheap:
   // the layout they read is the one the browser computes anyway).
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const rect = host.getBoundingClientRect();
-    const bookW = Math.floor(Math.min(MAX_BOOK, rect.width) / 2) * 2;
+    // Its place in the layout, not on screen: the tab opens with a scaling animation, under which
+    // the book's height moves its own top, and the two could chase each other without end.
+    let top = -window.scrollY;
+    for (let el: HTMLElement | null = host; el; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
+    const bookW = Math.floor(Math.min(MAX_BOOK, host.offsetWidth) / 2) * 2;
     // 24: breathing room under the book; the window never scrolls in spread view.
-    const bookH = Math.max(320, Math.floor(window.innerHeight - rect.top - 24));
+    const bookH = Math.max(320, Math.floor(window.innerHeight - top - 24));
     const pageW = bookW / 2;
     const padX = Math.round(Math.min(64, Math.max(32, pageW * 0.09)));
     const next: Geometry = { bookW, bookH, pageW, padX, padTop: 44, padBottom: 52 };
@@ -348,10 +355,7 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
             style={{ left: g.padX, top: g.padTop, width: g.bookW - 2 * g.padX, height: winH }}
           >
             <div
-              ref={(el) => {
-                flowEl.current = el;
-                flowRef(el);
-              }}
+              ref={setFlow}
               className="spread-flow relative space-y-6"
               style={{
                 height: winH,

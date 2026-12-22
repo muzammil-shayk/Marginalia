@@ -72,7 +72,6 @@ interface PdfPageProps {
   onEdit: (id: string) => void;
   onUpdate: (id: string, patch: Partial<Annotation>) => void;
   onHover: (id: string | null) => void;
-  onVisible: (pageNumber: number) => void;
   /** Removes this page from the document entirely. Absent when the document has only one page
    *  left — a PDF can't go to zero pages, so there is nothing this button could do there. */
   onDeletePage?: () => void;
@@ -116,7 +115,6 @@ export const PdfPage: React.FC<PdfPageProps> = ({
   onEdit,
   onUpdate,
   onHover,
-  onVisible,
   onDeletePage,
   offstage = false,
   lowRes = false
@@ -128,7 +126,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
   const textLayerInstanceRef = useRef<TextLayer | null>(null);
 
   const [isNear, setIsNear] = useState(pageNumber <= 2);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number; scale: number } | null>(null);
   const [isRendered, setIsRendered] = useState(false);
   /**
    * The canvas shows this page (painted by pdf.js, or from the page image cache). Marks are drawn
@@ -152,38 +150,17 @@ export const PdfPage: React.FC<PdfPageProps> = ({
    *  cleaning up an inserted page that a modal every time would be a tax on the common case. */
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  // Two observers: a wide margin decides whether the page renders at all, a tight one reports
-  // which page the reader is actually looking at.
+  // A wide margin decides whether the page renders at all. (Which page the reader is on is
+  // measured by the workspace: workspace/pageInView.ts.)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-
     const near = new IntersectionObserver(([e]) => setIsNear(e.isIntersecting), {
       rootMargin: '1200px 0px'
     });
-    /**
-     * Which page the reader is looking at, defined as the one crossing a thin band across the
-     * middle of the viewport.
-     *
-     * This used to ask for `threshold: 0.5` — half the page on screen. A page taller than the
-     * window can never satisfy that, so above roughly 150% zoom the observer stopped firing
-     * entirely and the toolbar's page number froze on whatever it last said, no matter how far
-     * the reader scrolled. A band is zoom-independent: a postage-stamp page and a page three
-     * screens tall both either cross the middle of the window or do not.
-     */
-    const visible = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting) onVisible(pageNumber);
-      },
-      { rootMargin: '-45% 0px -45% 0px', threshold: 0 }
-    );
     near.observe(el);
-    visible.observe(el);
-    return () => {
-      near.disconnect();
-      visible.disconnect();
-    };
-  }, [pageNumber, onVisible]);
+    return () => near.disconnect();
+  }, [pageNumber]);
 
   // Establish the page's box before it has painted. Without this an unrendered page would be
   // zero-height, the scroll container would have no real length, and lazy rendering would never
@@ -193,7 +170,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
     pdf.getPage(pageNumber).then((page: PDFPageProxy) => {
       if (cancelled) return;
       const viewport = page.getViewport({ scale });
-      setSize({ width: viewport.width, height: viewport.height });
+      setSize({ width: viewport.width, height: viewport.height, scale });
     });
     return () => {
       cancelled = true;
@@ -406,9 +383,9 @@ export const PdfPage: React.FC<PdfPageProps> = ({
       data-painted={painted || undefined}
       aria-hidden={offstage || undefined}
       inert={offstage || undefined}
-      // False until pdf.js has reported this page's real size. Until then the element still has
+      // False until pdf.js has reported this page's real size at this zoom. Until then the element still has
       // a height — a 60vh placeholder — so anything measuring it lands on a guess.
-      data-page-sized={String(Boolean(size))}
+      data-page-sized={String(size?.scale === scale)}
       className={`group relative mx-auto shadow-lg rounded-sm ${isDark ? 'bg-stone-200' : 'bg-white'}`}
       onPointerDownCapture={readOnSelect}
       style={{

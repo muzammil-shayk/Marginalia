@@ -116,7 +116,7 @@ interface PdfToolbarProps {
   onFitPage?: () => void;
   currentPage: number;
   pageCount: number;
-  onGoToPage: (page: number) => void;
+  onStepPage: (step: 1 | -1) => void;
   viewMode: PdfViewMode;
   onViewModeChange: (mode: PdfViewMode) => void;
   onInsertPage: () => void;
@@ -233,7 +233,7 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = ({
   onFitPage,
   currentPage,
   pageCount,
-  onGoToPage,
+  onStepPage,
   viewMode,
   onViewModeChange,
   onInsertPage,
@@ -275,7 +275,7 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = ({
             <HoverTooltip label="Previous page">
               <button
                 type="button"
-                onClick={() => onGoToPage(Math.max(1, currentPage - 1))}
+                onClick={() => onStepPage(-1)}
                 aria-label="Previous page"
                 disabled={currentPage <= 1}
                 className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 cursor-pointer disabled:cursor-default"
@@ -289,7 +289,7 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = ({
             <HoverTooltip label="Next page">
               <button
                 type="button"
-                onClick={() => onGoToPage(Math.min(pageCount, currentPage + 1))}
+                onClick={() => onStepPage(1)}
                 aria-label="Next page"
                 disabled={currentPage >= pageCount}
                 className="p-1.5 rounded-lg text-muted hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 cursor-pointer disabled:cursor-default"
