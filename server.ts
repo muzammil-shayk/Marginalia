@@ -32,7 +32,7 @@ import { catchAsyncErrors, jsonErrorHandler } from "./src/services/asyncRoutes";
 import { setAiEnabled } from "./src/services/aiGate";
 import { wordWindow, markSearchHits } from "./searchSnippet";
 import { mainThemeId, themeIdsOf } from "./src/utils/markThemes";
-import { withSafeColors } from "./src/utils/marksExport";
+import { withSafeColors, withoutHiddenWords } from "./src/utils/marksExport";
 import { isValidOcrPage, type OcrPage } from "./src/utils/ocrWords";
 
 /**
@@ -382,7 +382,7 @@ app.get("/api/documents/search", async (req, res) => {
       };
       const themeNamesOf = (a: Record<string, unknown>) =>
         themeIdsOf(a).map((id) => themeById.get(id)?.name).filter(Boolean).join(" ") || undefined;
-      for (const { mark: a, hit } of markSearchHits(doc.annotations, needle, themeNamesOf)) {
+      for (const { mark: a, hit } of markSearchHits(withoutHiddenWords(doc.annotations), needle, themeNamesOf)) {
         const theme = themeOf(a);
         const isTerm = a.isTerminology === true;
         results.push({

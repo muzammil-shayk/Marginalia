@@ -10,6 +10,7 @@ import { AnnotationFocus, ReaderJump, Screen, TransitionType, UserSettings } fro
 import type { Library } from '../hooks/useLibrary';
 import { isAnnotatableFormat } from '../utils/annotatableFormats';
 import { fetchAnnotations, type Annotation, type StoredDocumentMeta } from '../utils/documentStorage';
+import { withoutHiddenWords } from '../utils/marksExport';
 import { hasTheme } from '../utils/markThemes';
 import { plural } from '../utils/plural';
 import { groupHeads, migrateTextEntries, sortTextMarks, type TextMark } from '../utils/textMarks';
@@ -154,7 +155,7 @@ const BookMarks: React.FC<{
         themeId === null ? a.isTerminology === true : hasTheme(a, themeId);
       // Text documents store a mark across several paragraphs as one range per paragraph; the count
       // is per mark, so the rows are too (one per group, in reading order).
-      const { marks: text, others } = migrateTextEntries(stored.annotations);
+      const { marks: text, others } = migrateTextEntries(withoutHiddenWords(stored.annotations));
       const paged = others.filter(keep).sort((a, b) => (Number(a.page) || 0) - (Number(b.page) || 0));
       setMarks([...paged, ...textRows(text.filter(keep))]);
     });
