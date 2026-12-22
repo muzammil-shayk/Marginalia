@@ -9,6 +9,7 @@
  * Layout:
  *   {STORE_ROOT}/documents/{id}.json   metadata + extracted text + annotations
  *   {STORE_ROOT}/originals/{id}{ext}   the raw uploaded file
+ *   {STORE_ROOT}/folders.json          the reader's folders and which document is in which
  *   {STORE_ROOT}/backups/{id}/{ms}.json up to 5 time-spaced mark backups (see keepMarkBackup)
  */
 
@@ -18,7 +19,9 @@ import path from 'path';
 import crypto from 'crypto';
 import {
   DocumentBackend,
+  DocumentFolder,
   DocumentMeta,
+  ListedDocument,
   MarkBackupInfo,
   PdfPageEditInput,
   PdfPageEditOutput,
@@ -26,7 +29,9 @@ import {
   StoredAnnotation,
   StoredDocument,
   UpdateDocumentParams,
+  FolderError,
   buildMeta,
+  cleanFolderName,
   computeThemeCounts,
   countMarks,
   computeThemeIds,
@@ -87,6 +92,49 @@ const BACKUP_FILE = /^\d{13,}\.json$/;
 
 /** Lock key for settings.json; ids are 32 hex chars, so this can never collide with one. */
 const SETTINGS_LOCK = 'settings';
+/** Lock key for folders.json. */
+const FOLDERS_LOCK = 'folders';
+/** How long a deleted folder can still be brought back (the Undo after a delete). */
+const FOLDER_UNDO_MS = 24 * 60 * 60 * 1000;
+const NO_FOLDER = 'That folder no longer exists.';
+
+/**
+ * folders.json. Which folder a document is in lives here (`books`: document id to folder id) and not
+ * in the document's record: a move then cannot disturb the record, and an older version of the app,
+ * which drops record fields it does not know, leaves the folders alone.
+ */
+interface FolderFile {
+  folders: (DocumentFolder & { deletedAt?: string })[];
+  books: Record<string, string>;
+}
+
+/** Throws SyntaxError when it is not a folder file at all; single damaged entries are skipped. */
+function parseFolderFile(raw: string): FolderFile {
+  const file: Partial<FolderFile> | null = JSON.parse(raw);
+  if (!Array.isArray(file?.folders) || !file.books || typeof file.books !== 'object' || Array.isArray(file.books)) {
+    throw new SyntaxError('not a folder file');
+  }
+  return { folders: file.folders.filter((f) => typeof f?.name === 'string' && isValidId(f.id)), books: file.books };
+}
+
+const publicFolder = ({ id, name, createdAt }: DocumentFolder): DocumentFolder => ({ id, name, createdAt });
+
+function liveFolder(file: FolderFile, id: string) {
+  const folder = file.folders.find((f) => f.id === id && !f.deletedAt);
+  if (!folder) throw new FolderError(404, NO_FOLDER);
+  return folder;
+}
+
+function refuseTakenName(file: FolderFile, name: string, except?: string): void {
+  const taken = file.folders.find((f) => !f.deletedAt && f.id !== except && f.name.toLowerCase() === name.toLowerCase());
+  if (taken) throw new FolderError(409, `You already have a folder called “${taken.name}”.`);
+}
+
+/** The record without its text, marks and internal fields. */
+function metaOf(doc: StoredDocument): DocumentMeta {
+  const { text, annotations, analysis, annotationsBackup, pendingOriginal, textStyles, ...rest } = doc;
+  return rest;
+}
 
 export class LocalDocumentBackend implements DocumentBackend {
   readonly name: string;
@@ -95,6 +143,7 @@ export class LocalDocumentBackend implements DocumentBackend {
   private originalsDir: string;
 
   private settingsPath: string;
+  private foldersPath: string;
   private backupsDir: string;
   private ocrDir: string;
 
@@ -108,6 +157,7 @@ export class LocalDocumentBackend implements DocumentBackend {
     this.docsDir = path.join(root, 'documents');
     this.originalsDir = path.join(root, 'originals');
     this.settingsPath = path.join(root, 'settings.json');
+    this.foldersPath = path.join(root, 'folders.json');
     this.backupsDir = path.join(root, 'backups');
     this.ocrDir = path.join(root, 'ocr');
     this.name = `local disk (${root})`;
@@ -439,7 +489,7 @@ export class LocalDocumentBackend implements DocumentBackend {
     }
   }
 
-  async listDocuments(): Promise<DocumentMeta[]> {
+  async listDocuments(): Promise<ListedDocument[]> {
     await this.ensureDirs();
     // A record whose .json is gone or quarantined but whose .bak survives is still listed.
     const ids = new Set<string>();
@@ -447,12 +497,12 @@ export class LocalDocumentBackend implements DocumentBackend {
       const match = /^(.+)\.json(\.bak)?$/.exec(entry);
       if (match) ids.add(match[1]);
     }
-    const metas: DocumentMeta[] = [];
+    const folderOf = await this.folderLookup();
+    const metas: ListedDocument[] = [];
     for (const id of ids) {
       const doc = await this.getDocument(id);
       if (!doc) continue;
-      const { text, annotations, analysis, annotationsBackup, pendingOriginal, textStyles, ...rest } = doc;
-      metas.push(rest);
+      metas.push({ ...metaOf(doc), folderId: folderOf(id) });
     }
     return metas.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
@@ -480,8 +530,7 @@ export class LocalDocumentBackend implements DocumentBackend {
       if (outcome === 'too-soon' || outcome === 'failed') this.pendingBackups.add(id);
     }
 
-    const { text, annotations: _a, analysis, annotationsBackup: _b, pendingOriginal: _p, textStyles: _s, ...rest } = updated;
-    return rest;
+    return metaOf(updated);
   }
 
   /**
@@ -575,6 +624,10 @@ export class LocalDocumentBackend implements DocumentBackend {
     for (const suffix of ['prev', 'next']) await unlink(path.join(this.originalsDir, `${id}.${suffix}`));
     await fs.rm(this.backupDir(id), { recursive: true, force: true });
     await fs.rm(path.join(this.ocrDir, id), { recursive: true, force: true });
+    // Last, and never a reason to report the delete as failed: an entry left behind is ignored.
+    await this.changeFolders((file) => void delete file.books[id]).catch((err) => {
+      console.error(`[Marginalia] could not take ${id} out of folders.json`, err);
+    });
     return deleted;
   }
 
@@ -751,6 +804,124 @@ export class LocalDocumentBackend implements DocumentBackend {
       if (!backup || !doc) return null;
       await this.keepMarkBackup(id, doc.annotations, true);
       return this.updateDocumentLocked(id, { annotations: backup.annotations });
+    });
+  }
+
+  // ── Folders ──
+
+  /**
+   * Reads folders.json, falling back to its `.bak`; no file at all means no folders. One that does
+   * not parse is set aside as `.corrupt-<time>`, never overwritten. Throws when a file is there but
+   * cannot be read or set aside: that is not "no folders", and writing over it would lose them.
+   * Inside the folders lock.
+   */
+  private async readFolderFile(): Promise<FolderFile> {
+    for (const file of [this.foldersPath, `${this.foldersPath}.bak`]) {
+      try {
+        return parseFolderFile(await fs.readFile(file, 'utf-8'));
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          const quarantine = `${file}.corrupt-${Date.now()}`;
+          console.error(`[Marginalia] ${path.basename(file)} is corrupt; moving it to ${path.basename(quarantine)}`, err);
+          await fs.rename(file, quarantine);
+        } else if (errorCode(err) !== 'ENOENT') {
+          throw err;
+        }
+      }
+    }
+    return { folders: [], books: {} };
+  }
+
+  /** One queued read-change-write of folders.json, so two quick changes never lose one. Writes only a real change. */
+  private changeFolders<T>(change: (file: FolderFile) => T | Promise<T>): Promise<T> {
+    return this.withLock(FOLDERS_LOCK, async () => {
+      const file = await this.readFolderFile();
+      const before = JSON.stringify(file);
+      const result = await change(file);
+      const after = JSON.stringify(file);
+      if (after !== before) {
+        await fs.mkdir(this.location, { recursive: true });
+        await fs.copyFile(this.foldersPath, `${this.foldersPath}.bak`).catch((err) => {
+          if (errorCode(err) !== 'ENOENT') throw err;
+        });
+        await writeFileAtomic(this.foldersPath, after);
+      }
+      return result;
+    });
+  }
+
+  /** Where each document is filed. Never throws: a folder file that cannot be read must not hide a book. */
+  private async folderLookup(): Promise<(id: string) => string | null> {
+    try {
+      const { folders, books } = await this.withLock(FOLDERS_LOCK, () => this.readFolderFile());
+      const live = new Set(folders.filter((f) => !f.deletedAt).map((f) => f.id));
+      return (id) => (live.has(books[id]) ? books[id] : null);
+    } catch (err) {
+      console.error('[Marginalia] folders.json could not be read; every document is listed as loose', err);
+      return () => null;
+    }
+  }
+
+  async getListedDocument(id: string): Promise<ListedDocument | null> {
+    const doc = await this.getDocument(id);
+    return doc && { ...metaOf(doc), folderId: (await this.folderLookup())(id) };
+  }
+
+  async listFolders(): Promise<DocumentFolder[]> {
+    const { folders } = await this.withLock(FOLDERS_LOCK, () => this.readFolderFile());
+    return folders.filter((f) => !f.deletedAt).map(publicFolder);
+  }
+
+  createFolder(input: unknown): Promise<DocumentFolder> {
+    return this.changeFolders((file) => {
+      const name = cleanFolderName(input);
+      refuseTakenName(file, name);
+      const folder = { id: crypto.randomBytes(16).toString('hex'), name, createdAt: new Date(this.clock()).toISOString() };
+      file.folders.push(folder);
+      return folder;
+    });
+  }
+
+  renameFolder(id: string, input: unknown): Promise<DocumentFolder> {
+    return this.changeFolders((file) => {
+      const folder = liveFolder(file, id);
+      const name = cleanFolderName(input);
+      refuseTakenName(file, name, id);
+      folder.name = name;
+      return publicFolder(folder);
+    });
+  }
+
+  /**
+   * The folder is only marked deleted, and its books keep pointing at it (which reads as loose), so
+   * `restoreFolder` has everything it needs. Ones deleted over a day ago are erased here for good.
+   */
+  deleteFolder(id: string): Promise<void> {
+    return this.changeFolders((file) => {
+      liveFolder(file, id).deletedAt = new Date(this.clock()).toISOString();
+      file.folders = file.folders.filter((f) => !f.deletedAt || this.clock() - Date.parse(f.deletedAt) < FOLDER_UNDO_MS);
+      const kept = new Set(file.folders.map((f) => f.id));
+      file.books = Object.fromEntries(Object.entries(file.books).filter(([, folderId]) => kept.has(folderId)));
+    });
+  }
+
+  /** Never refused for a name taken since: an undo that fails would lose the grouping. */
+  restoreFolder(id: string): Promise<DocumentFolder> {
+    return this.changeFolders((file) => {
+      const folder = file.folders.find((f) => f.id === id);
+      if (!folder) throw new FolderError(404, NO_FOLDER);
+      delete folder.deletedAt;
+      return publicFolder(folder);
+    });
+  }
+
+  /** Changes folders.json only. The document's own record, and so its place under Recent, is untouched. */
+  moveDocument(id: string, folderId: string | null): Promise<boolean> {
+    return this.changeFolders(async (file) => {
+      if (!(await this.getDocument(id))) return false;
+      if (folderId === null) delete file.books[id];
+      else file.books[id] = liveFolder(file, folderId).id;
+      return true;
     });
   }
 

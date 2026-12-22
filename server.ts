@@ -8,6 +8,8 @@ import {
   listDocuments,
   updateDocument,
   deleteDocument,
+  getListedDocument,
+  moveDocument,
   startDocumentSweeper,
   setStoreDirectory,
   getBackend,
@@ -26,6 +28,7 @@ import { documentParamsFromBody } from "./src/services/documentInput";
 import geminiConfigRouter from "./src/services/geminiConfig";
 import markBackupRouter from "./src/services/markBackupRoutes";
 import libraryRouter from "./src/services/libraryRoutes";
+import folderRouter, { folderErrors } from "./src/services/folderRoutes";
 import { contentDisposition } from "./src/services/contentDisposition";
 import { catchAsyncErrors, jsonErrorHandler } from "./src/services/asyncRoutes";
 import { setAiEnabled } from "./src/services/aiGate";
@@ -154,6 +157,7 @@ app.use(express.json({ limit: "5mb" }));
 app.use("/api", geminiConfigRouter);
 app.use("/api", markBackupRouter);
 app.use("/api", libraryRouter);
+app.use("/api", folderRouter);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
@@ -482,20 +486,36 @@ app.get("/api/documents/:id/original", async (req, res) => {
   res.send(original.buffer);
 });
 
-/** Renames a stored document (any document, pasted custom text included). Used by the library's edit action. */
+/**
+ * Renames a stored document (any document, pasted custom text included) with `title`, files it in a
+ * folder with `folderId` (null: the loose shelf), or both. Everything is checked before anything changes.
+ */
 app.patch("/api/documents/:id", async (req, res) => {
-  const title = cleanTitle(req.body?.title);
-  if (!title) {
+  const { title: rawTitle, folderId } = req.body || {};
+  if (rawTitle === undefined && folderId === undefined) {
+    res.status(400).json({ error: "A title or a folder is required." });
+    return;
+  }
+  const title = rawTitle === undefined ? undefined : cleanTitle(rawTitle);
+  if (title === null) {
     res.status(400).json({ error: "A non-empty title is required." });
     return;
   }
-  const meta = await updateDocument(req.params.id, { title });
+  if (folderId !== undefined && folderId !== null && (typeof folderId !== "string" || !folderId)) {
+    res.status(400).json({ error: "folderId must be a folder id or null." });
+    return;
+  }
+  // The move first: it is the part that can still be refused, for a folder that is gone.
+  const found =
+    (folderId === undefined || (await moveDocument(req.params.id, folderId))) &&
+    (title === undefined || (await updateDocument(req.params.id, { title })));
+  const meta = found ? await getListedDocument(req.params.id) : null;
   if (!meta) {
     res.status(404).json({ error: "Document not found." });
     return;
   }
   res.json(meta);
-});
+}, folderErrors);
 
 app.get("/api/documents/:id/annotations", async (req, res) => {
   const doc = await getDocument(req.params.id);

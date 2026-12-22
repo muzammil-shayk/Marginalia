@@ -115,3 +115,31 @@ test('a save to the old folder during the copy is carried over by the second pas
   assert.equal(result.ok, true);
   assert.equal(await fs.readFile(path.join(to, 'documents', 'a.json'), 'utf-8'), '{"annotations":[1]}');
 });
+
+test('moving the library takes the folders (folders.json and its backup) along, and it can be moved back', async (t) => {
+  const { from, to } = await library(t);
+  await fs.writeFile(path.join(from, 'folders.json'), '{"folders":[],"books":{}}');
+  await fs.writeFile(path.join(from, 'folders.json.bak'), '{"folders":[],"books":{"a":"b"}}');
+  assert.deepEqual(await tryMigrateLibrary(from, to), { ok: true, moved: 5 });
+  assert.equal(await fs.readFile(path.join(to, 'folders.json'), 'utf-8'), '{"folders":[],"books":{}}');
+  assert.equal(await fs.readFile(path.join(to, 'folders.json.bak'), 'utf-8'), '{"folders":[],"books":{"a":"b"}}');
+  // Gone from the old folder: a copy left there would block the way back once the folders change.
+  await assert.rejects(fs.access(path.join(from, 'folders.json')));
+  await assert.rejects(fs.access(path.join(from, 'folders.json.bak')));
+  await fs.writeFile(path.join(to, 'folders.json'), '{"folders":[],"books":{"c":"d"}}');
+  assert.equal((await tryMigrateLibrary(to, from)).ok, true);
+  assert.equal(await fs.readFile(path.join(from, 'folders.json'), 'utf-8'), '{"folders":[],"books":{"c":"d"}}');
+});
+
+test('different folders already in the new place are never overwritten: the move fails and nothing is removed', async (t) => {
+  const { from, to } = await library(t);
+  await fs.writeFile(path.join(from, 'folders.json'), '{"folders":[],"books":{}}');
+  await fs.mkdir(to, { recursive: true });
+  await fs.writeFile(path.join(to, 'folders.json'), '{"folders":[],"books":{"x":"y"}}');
+  const result = await tryMigrateLibrary(from, to);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /folders\.json/);
+  assert.equal(await fs.readFile(path.join(to, 'folders.json'), 'utf-8'), '{"folders":[],"books":{"x":"y"}}');
+  await fs.access(path.join(from, 'folders.json'));
+  await fs.access(path.join(from, 'documents', 'a.json'));
+});

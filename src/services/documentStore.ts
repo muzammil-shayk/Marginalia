@@ -61,6 +61,13 @@ export const listDocuments: DocumentBackend['listDocuments'] = () => getBackend(
 export const updateDocument: DocumentBackend['updateDocument'] = (id, params) =>
   getBackend().updateDocument(id, params);
 export const deleteDocument: DocumentBackend['deleteDocument'] = (id) => getBackend().deleteDocument(id);
+export const getListedDocument: DocumentBackend['getListedDocument'] = (id) => getBackend().getListedDocument(id);
+export const listFolders: DocumentBackend['listFolders'] = () => getBackend().listFolders();
+export const createFolder: DocumentBackend['createFolder'] = (name) => getBackend().createFolder(name);
+export const renameFolder: DocumentBackend['renameFolder'] = (id, name) => getBackend().renameFolder(id, name);
+export const deleteFolder: DocumentBackend['deleteFolder'] = (id) => getBackend().deleteFolder(id);
+export const restoreFolder: DocumentBackend['restoreFolder'] = (id) => getBackend().restoreFolder(id);
+export const moveDocument: DocumentBackend['moveDocument'] = (id, folderId) => getBackend().moveDocument(id, folderId);
 export const sweepExpiredDocuments: DocumentBackend['sweepExpiredDocuments'] = () =>
   getBackend().sweepExpiredDocuments();
 export const listMarkBackups: DocumentBackend['listMarkBackups'] = (id) => getBackend().listMarkBackups(id);

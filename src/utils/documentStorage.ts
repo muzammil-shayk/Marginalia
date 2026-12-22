@@ -35,6 +35,8 @@ export interface StoredDocumentMeta {
   progressPercent: number | null;
   /** `'verbatim'` on pasted custom text: split it with `splitParagraphs(text, 'verbatim')` (utils/pastedText). */
   layout?: 'verbatim';
+  /** The folder this document is in; null on the loose shelf. Absent only on one that was just added, which is loose. */
+  folderId?: string | null;
   /**
    * @deprecated Thematic analysis was removed in 2.5.0 and the server no longer sends this; it is
    * always absent. Kept only until the last reader of it (Bookshelf) is removed.
@@ -766,3 +768,80 @@ export async function openClassPack(fileText: string): Promise<OpenedClassPack |
   }
 }
 
+// ── Folders: groups of books on the shelf. A book's own `folderId` says which one it is in. ──
+
+export interface DocumentFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+/** The reader's folders, oldest first; null when they could not be read (which is not "no folders"). */
+export async function fetchFolders(): Promise<DocumentFolder[] | null> {
+  try {
+    const res = await fetch('/api/folders');
+    if (!res.ok) return null;
+    const body = await res.json();
+    return Array.isArray(body.folders) ? body.folders : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveFolderName(url: string, method: 'POST' | 'PATCH', name: string): Promise<DocumentFolder | { error: string }> {
+  const failed = 'The folder could not be saved on this device.';
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: typeof body.error === 'string' ? body.error : failed };
+    return body;
+  } catch {
+    return { error: failed };
+  }
+}
+
+/** Makes a folder. `error` is ready to show: an empty name, one over 60 characters, or one already in use. */
+export const createFolder = (name: string) => saveFolderName('/api/folders', 'POST', name);
+
+/** Renames a folder; its books and its place stay. Same errors as `createFolder`. */
+export const renameFolder = (id: string, name: string) => saveFolderName(`/api/folders/${id}`, 'PATCH', name);
+
+/** Deletes a folder. Its books go back to the loose shelf, untouched; `restoreFolder` undoes it. */
+export async function deleteFolder(id: string): Promise<boolean> {
+  try {
+    return (await fetch(`/api/folders/${id}`, { method: 'DELETE' })).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Undo for `deleteFolder`, good for a day: the folder comes back in its place with its books, except
+ * any filed in another folder since. Reload the documents afterwards. Null on failure.
+ */
+export async function restoreFolder(id: string): Promise<DocumentFolder | null> {
+  try {
+    const res = await fetch(`/api/folders/${id}/restore`, { method: 'POST' });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts a document in a folder, or back on the loose shelf (null). Null when the document or folder is gone. */
+export async function moveDocumentToFolder(id: string, folderId: string | null): Promise<StoredDocumentMeta | null> {
+  try {
+    const res = await fetch(`/api/documents/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folderId })
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}

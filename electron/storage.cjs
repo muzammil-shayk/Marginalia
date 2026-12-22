@@ -8,6 +8,9 @@ const path = require('path');
 /** The library's folders, copied whole (nested: mark backups backups/{id}/{ms}.json, OCR ocr/{id}/{page}.json). */
 const FOLDERS = ['documents', 'originals', 'backups', 'ocr'];
 
+/** Which book is in which of the reader's folders, and its previous version. */
+const FOLDER_FILES = ['folders.json', 'folders.json.bak'];
+
 /**
  * Copies one file without ever replacing a different file already at `to`. An identical file
  * there (left by an earlier, interrupted move) is fine. `ours` maps files this move already
@@ -73,12 +76,13 @@ async function migrateLibrary(from, to) {
   let moved = 0;
   for (let pass = 0; pass < 2; pass++) {
     for (const sub of FOLDERS) moved += await copyTree(path.join(from, sub), path.join(to, sub), ours);
-    if (fs.existsSync(path.join(from, 'settings.json'))) {
-      if (await copyNoClobber(path.join(from, 'settings.json'), path.join(to, 'settings.json'), ours)) moved++;
+    for (const file of ['settings.json', ...FOLDER_FILES]) {
+      if (!fs.existsSync(path.join(from, file))) continue;
+      if (await copyNoClobber(path.join(from, file), path.join(to, file), ours)) moved++;
     }
   }
 
-  for (const sub of FOLDERS) {
+  for (const sub of [...FOLDERS, ...FOLDER_FILES]) {
     await fs.promises.rm(path.join(from, sub), { recursive: true, force: true }).catch(() => {});
   }
   return { moved };

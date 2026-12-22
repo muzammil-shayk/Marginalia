@@ -174,3 +174,89 @@ test('records saved by the Urdu versions (2.7–2.11) still load, and their extr
   assert.equal(doc.status, 200);
   assert.equal((await doc.json()).title, 'کلیات');
 });
+
+test('folders over HTTP: create, list, rename, file a book, delete and undo', async () => {
+  const meta = await store.saveDocument({ title: 'Dracula', text: 'words', format: 'TXT' });
+  const listed = async () => (await (await fetch(`${base}/api/documents`)).json()).documents.find((d: { id: string }) => d.id === meta.id);
+  const folders = async () => (await (await fetch(`${base}/api/folders`)).json()).folders;
+  assert.deepEqual(await folders(), []);
+  assert.equal((await listed()).folderId, null);
+
+  const created = await json('POST', '/api/folders', { name: ' Gothic ' });
+  assert.equal(created.status, 200);
+  const folder = await created.json();
+  assert.deepEqual(Object.keys(folder).sort(), ['createdAt', 'id', 'name']);
+  assert.equal(folder.name, 'Gothic');
+  assert.deepEqual(await folders(), [folder]);
+
+  const moved = await json('PATCH', `/api/documents/${meta.id}`, { folderId: folder.id });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(await moved.json(), { ...(await listed()), folderId: folder.id });
+  assert.equal((await listed()).updatedAt, meta.updatedAt);
+
+  const renamed = await json('PATCH', `/api/folders/${folder.id}`, { name: 'Horror' });
+  assert.deepEqual([renamed.status, await renamed.json()], [200, { ...folder, name: 'Horror' }]);
+
+  const deleted = await fetch(`${base}/api/folders/${folder.id}`, { method: 'DELETE' });
+  assert.deepEqual([deleted.status, await deleted.json()], [200, { deleted: true }]);
+  assert.deepEqual(await folders(), []);
+  assert.equal((await listed()).folderId, null);
+
+  const undone = await fetch(`${base}/api/folders/${folder.id}/restore`, { method: 'POST' });
+  assert.deepEqual([undone.status, await undone.json()], [200, { ...folder, name: 'Horror' }]);
+  assert.equal((await listed()).folderId, folder.id);
+
+  assert.equal((await json('PATCH', `/api/documents/${meta.id}`, { folderId: null })).status, 200);
+  assert.equal((await listed()).folderId, null);
+});
+
+test('PATCH a document: a rename alone keeps the folder, title and folder go together, and a bad part changes nothing', async () => {
+  const meta = await store.saveDocument({ title: 'Emma', text: 'words', format: 'TXT' });
+  const folder = await (await json('POST', '/api/folders', { name: 'Austen' })).json();
+  const patch = async (body: unknown, id = meta.id) => {
+    const res = await json('PATCH', `/api/documents/${id}`, body);
+    return [res.status, await res.json()] as const;
+  };
+  const both = await patch({ title: 'Emma (1815)', folderId: folder.id });
+  assert.deepEqual([both[0], both[1].title, both[1].folderId], [200, 'Emma (1815)', folder.id]);
+  const renamed = await patch({ title: 'Emma' });
+  assert.deepEqual([renamed[0], renamed[1].title, renamed[1].folderId], [200, 'Emma', folder.id]);
+
+  assert.deepEqual(await patch({}), [400, { error: 'A title or a folder is required.' }]);
+  assert.deepEqual(await patch({ title: ' ', folderId: null }), [400, { error: 'A non-empty title is required.' }]);
+  for (const bad of [7, '', {}, ['x']]) assert.deepEqual(await patch({ title: 'No', folderId: bad }), [400, { error: 'folderId must be a folder id or null.' }]);
+  for (const gone of ['a'.repeat(32), '../../settings']) {
+    assert.deepEqual(await patch({ title: 'No', folderId: gone }), [404, { error: 'That folder no longer exists.' }]);
+  }
+  assert.deepEqual(await patch({ folderId: folder.id }, 'b'.repeat(32)), [404, { error: 'Document not found.' }]);
+  assert.deepEqual(await patch({ title: 'No' }, 'b'.repeat(32)), [404, { error: 'Document not found.' }]);
+  const doc = (await store.listDocuments()).find((d) => d.id === meta.id);
+  assert.deepEqual([doc?.title, doc?.folderId], ['Emma', folder.id]);
+});
+
+test('folder requests that cannot be done answer with a clear reason', async () => {
+  const folder = await (await json('POST', '/api/folders', { name: 'Poems' })).json();
+  const answer = async (method: string, url: string, body?: unknown) => {
+    const res = await json(method, url, body);
+    return [res.status, (await res.json()).error];
+  };
+  assert.deepEqual(await answer('POST', '/api/folders', {}), [400, 'Give the folder a name.']);
+  assert.deepEqual(await answer('POST', '/api/folders', { name: 'x'.repeat(61) }), [400, 'A folder name can have up to 60 characters.']);
+  assert.deepEqual(await answer('POST', '/api/folders', { name: 'poems' }), [409, 'You already have a folder called “Poems”.']);
+  assert.deepEqual(await answer('PATCH', `/api/folders/${folder.id}`, { name: '' }), [400, 'Give the folder a name.']);
+  const none = `/api/folders/${'a'.repeat(32)}`;
+  assert.deepEqual(await answer('PATCH', none, { name: 'New' }), [404, 'That folder no longer exists.']);
+  assert.deepEqual(await answer('DELETE', none), [404, 'That folder no longer exists.']);
+  assert.deepEqual(await answer('POST', `${none}/restore`), [404, 'That folder no longer exists.']);
+  assert.deepEqual(await answer('DELETE', '/api/folders/..%2F..%2Fsettings'), [404, 'That folder no longer exists.']);
+});
+
+test('a class pack says nothing of the folder a book is in, and opens on the loose shelf', async () => {
+  const meta = await store.saveDocument({ title: 'Taught', text: 'words', format: 'TXT' });
+  const folder = await (await json('POST', '/api/folders', { name: 'Year 9 set texts' })).json();
+  await json('PATCH', `/api/documents/${meta.id}`, { folderId: folder.id });
+  const pack = await (await fetch(`${base}/api/documents/${meta.id}/class-pack`)).text();
+  assert.doesNotMatch(pack, new RegExp(`${folder.id}|Year 9`));
+  const opened = await (await json('POST', '/api/class-packs', JSON.parse(pack))).json();
+  assert.equal((await store.listDocuments()).find((d) => d.id === opened.meta.id)?.folderId, null);
+});

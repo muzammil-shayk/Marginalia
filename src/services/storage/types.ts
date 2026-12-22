@@ -62,6 +62,23 @@ export interface DocumentMeta {
   layout?: 'verbatim';
 }
 
+/** A folder that groups documents on the shelf. A document sits in at most one; folders never nest. */
+export interface DocumentFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+/** A document as the library lists it: `folderId` is null on the loose shelf, and only ever names a folder that exists. */
+export type ListedDocument = DocumentMeta & { folderId: string | null };
+
+/** A folder request that cannot be done; the routes answer it with `status` and `message`. */
+export class FolderError extends Error {
+  constructor(readonly status: 400 | 404 | 409, message: string) {
+    super(message);
+  }
+}
+
 /**
  * One annotation over the original PDF, in InkLayer Annotation Core v0.1 format.
  *
@@ -217,9 +234,22 @@ export interface DocumentBackend {
   attachOriginal(id: string, original: Buffer, filename?: string): Promise<boolean>;
   getDocument(id: string): Promise<StoredDocument | null>;
   getOriginal(id: string): Promise<{ buffer: Buffer; filename: string } | null>;
-  listDocuments(): Promise<DocumentMeta[]>;
+  listDocuments(): Promise<ListedDocument[]>;
   updateDocument(id: string, params: UpdateDocumentParams): Promise<DocumentMeta | null>;
   deleteDocument(id: string): Promise<boolean>;
+  /** One document as `listDocuments` lists it, or null when it is gone. */
+  getListedDocument(id: string): Promise<ListedDocument | null>;
+  /** The reader's folders, oldest first. Throws when the folder file is there but cannot be read. */
+  listFolders(): Promise<DocumentFolder[]>;
+  /** Folder changes throw `FolderError`: 400 bad name, 404 no such folder, 409 name taken. */
+  createFolder(name: unknown): Promise<DocumentFolder>;
+  renameFolder(id: string, name: unknown): Promise<DocumentFolder>;
+  /** Its documents go back to the loose shelf; no document is touched. */
+  deleteFolder(id: string): Promise<void>;
+  /** Undoes `deleteFolder`: same id, name and place, with every document not filed elsewhere since. */
+  restoreFolder(id: string): Promise<DocumentFolder>;
+  /** Files a document in a folder, or on the loose shelf (null). False when the document is gone. */
+  moveDocument(id: string, folderId: string | null): Promise<boolean>;
   /**
    * Edits a stored PDF and its marks as one locked step: `edit` gets the current bytes and marks
    * (read inside the lock) and returns both changed. Returns `result`, or null if the document
@@ -353,6 +383,14 @@ export function progressPercent(progress: ReadingProgress | null): number | null
 }
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** A folder name as typed, tidied to one line. Refused rather than cut when it is too long. */
+export function cleanFolderName(input: unknown): string {
+  const name = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
+  if (!name) throw new FolderError(400, 'Give the folder a name.');
+  if (name.length > 60) throw new FolderError(400, 'A folder name can have up to 60 characters.');
+  return name;
+}
 
 /** A document name as typed, tidied: one line, trimmed, at most 300 characters; null when empty. */
 export function cleanTitle(input: unknown): string | null {
