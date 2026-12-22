@@ -1,39 +1,43 @@
-/** The foot of My Collections: three of the tutorial cards, and the way to all of them. */
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+/** The foot of My Collections: three of the tutorial cards in a deck, and the way to all of them. */
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 
 export const HOME_IDS = ['highlight', 'links', 'collapse'];
 /** Stands in for cards that could not be read, and gives back the height that was kept for them. */
-const Missing: React.FC = () => <p className="home-cards-missing">The tutorials could not be shown here just now. They are all in Help.</p>;
+const Missing: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <>
+    <p className="home-cards-missing">The tutorials could not be shown here just now. They are all in Help.</p>
+    {children}
+  </>
+);
 // The shelf above must not go down with them.
-const HelpCards = lazy<React.FC<{ ids: string[] }>>(() =>
-  import('./HelpCards').then((m) => ({ default: m.HelpCards })).catch(() => ({ default: Missing }))
+const TutorialDeck = lazy<React.FC<{ ids: string[]; children?: React.ReactNode }>>(() =>
+  import('./TutorialDeck').then((m) => ({ default: m.TutorialDeck })).catch(() => ({ default: Missing }))
 );
 
 export const HomeTutorials: React.FC<{ onSeeAll: () => void }> = ({ onSeeAll }) => {
-  const root = useRef<HTMLElement>(null);
-  const [near, setNear] = useState(false);
-  // The cards are fetched and drawn only once the section is really in view: 120px of it, not its top edge.
+  const [idle, setIdle] = useState(false);
+  // Drawn when the page has gone quiet, not when it scrolls into view: that is while a book is in the air.
   useEffect(() => {
-    const seen = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: '0px 0px -120px 0px' });
-    seen.observe(root.current!);
-    return () => seen.disconnect();
+    const wait = requestIdleCallback(() => setIdle(true), { timeout: 2000 });
+    return () => cancelIdleCallback(wait);
   }, []);
   return (
-    <section ref={root} className="home-tutorials" aria-labelledby="home-tutorials">
-      <h2 id="home-tutorials" className="title-hand sec-title mb-5">
+    <section className="home-tutorials" aria-labelledby="home-tutorials">
+      <h2 id="home-tutorials" className="title-hand sec-title">
         Tutorials
       </h2>
-      {/* The cards' own height is kept for them (measured; words move beside the picture at 1240px), so the page does not jump. */}
-      <div className="min-h-[1980px] min-[1240px]:min-h-[1690px] has-[.home-cards-missing]:min-h-0">
-        {near && (
+      {/* The deck's own height is kept for it (measured), so the page does not grow under the reader. */}
+      <div className="min-h-[770px] has-[.home-cards-missing]:min-h-0">
+        {idle && (
           <Suspense>
-            <HelpCards ids={HOME_IDS} />
+            <TutorialDeck ids={HOME_IDS}>
+              <button type="button" className="btn" onClick={onSeeAll}>
+                See all tutorials
+              </button>
+            </TutorialDeck>
           </Suspense>
         )}
       </div>
-      <button type="button" className="btn" onClick={onSeeAll}>
-        See all tutorials
-      </button>
     </section>
   );
 };

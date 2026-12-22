@@ -23,7 +23,7 @@ import { type StoredDocumentMeta } from '../utils/documentStorage';
 import { readLastWords, type LastWords } from '../utils/lastWords';
 import { marksUnder, type ShelfGroup } from '../utils/library';
 import { plural } from '../utils/plural';
-import { FlyingBook, keyboardFocus, zoomIntoReader, type Flight, type Point, type Route } from './shelf/shelfMotion';
+import { FlyingBook, keyboardFocus, pulledOut, travelWith, zoomIntoReader, type Flight, type Point, type Pose, type Route } from './shelf/shelfMotion';
 import { clothVars, DocumentCover, monthLabel, shelfScale, spineLook, type Look } from './shelf/shelfLook';
 import { makeMaterials } from './shelf/materials';
 import { Book, bookTabs, TitlePage } from './shelf/ShelfBook';
@@ -370,24 +370,66 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
   const away = new Set(flights.map((f) => f.id));
   if (selectedId) away.add(selectedId);
 
+  const shelfBook = (id: string) => slotOf(id)?.querySelector<HTMLElement>('.book') ?? null;
   const route = (id: string): Route | null => {
     const page = pageRef.current?.parentElement;
     const look = looks.get(id);
-    const view = (shelfRef.current ?? caseRef.current)?.getBoundingClientRect();
-    if (!look || !view || !stageRef.current) return null;
-    const s = stageRef.current.getBoundingClientRect();
-    const centre = (r: DOMRect): Point => ({ x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top });
-    const slot = slotOf(id)?.getBoundingClientRect();
-    if (page) deskEnd.current = { to: centre(page.getBoundingClientRect()), scale: page.offsetHeight / look.height };
+    const shelf = shelfRef.current;
+    const book = shelfBook(id);
+    if (!look || !shelf || !book) return null;
+    const stage = stageRef.current!.getBoundingClientRect();
+    const local = (x: number, y: number): Point => ({ x: x - stage.left, y: y - stage.top });
+    if (page) {
+      const r = page.getBoundingClientRect();
+      const spine = local(r.left, r.top + r.height / 2);
+      const s = r.height / look.height;
+      // The page itself, 3px in from the cover, lies in the plane of the desk's.
+      deskEnd.current = { ...spine, z: (3 - look.width / 2) * s, rx: 0, ry: -90, rz: 0, s, eye: spine };
+    }
     if (!deskEnd.current) return null;
-    // A slot scrolled out of sight is just past the case's edge, not half a room away.
-    const from = slot
-      ? { x: Math.max(view.left - 80, Math.min(view.right + 80, slot.right - look.width / 2)) - s.left, y: slot.bottom - look.height / 2 - s.top }
-      : centre(view);
-    return { from, ...deskEnd.current };
+    const view = shelf.getBoundingClientRect();
+    const slot = book.parentElement!.getBoundingClientRect();
+    const [ex, ey] = getComputedStyle(shelf).perspectiveOrigin.split(' ').map(parseFloat);
+    const eye = local(view.left + ex, view.top + ey);
+    const middle = slot.right - look.width / 2;
+    // A place scrolled out of sight is just past the case's edge, not half a room away.
+    const at = local(Math.max(view.left - 80, Math.min(view.right + 80, middle)), slot.bottom - look.height / 2);
+    // How it stands there now (leaning, stepped forward, tipped out under the pointer), turned about its foot.
+    const m = new DOMMatrix(getComputedStyle(book).transform);
+    const c = m.transformPoint(new DOMPoint(look.width / 2, -look.height / 2));
+    const deg = 180 / Math.PI;
+    const stands = {
+      at,
+      x: at.x + c.x - look.width / 2,
+      y: at.y + c.y + look.height / 2,
+      z: c.z,
+      rx: Math.atan2(-m.m32, m.m33) * deg,
+      ry: 0,
+      rz: Math.atan2(-m.m21, m.m11) * deg,
+      s: 1,
+      eye
+    };
+    const frame = { left: view.left - stage.left, right: view.right - stage.left, floor: view.bottom - stage.top };
+    return { slot: stands, out: pulledOut(stands, look.width, look.height, frame), desk: deskEnd.current, seen: middle > view.left && middle < view.right };
   };
   /** Where the desk's page was last seen: a book on its way back leaves after the desk has been cleared. */
-  const deskEnd = useRef<{ to: Point; scale: number } | null>(null);
+  const deskEnd = useRef<Pose | null>(null);
+
+  /** The window goes along with the book that is being taken down, or put back: one at a time. */
+  const stopTravel = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopTravel.current?.(), []);
+  /** The scroll position with the desk in the middle of the window, or with the case at its top. */
+  const deskScroll = () => {
+    const r = spotRef.current!.getBoundingClientRect();
+    // Taller than the window, it shows from its top.
+    return window.scrollY + Math.min(r.top + r.height / 2 - window.innerHeight / 2, r.top - 16);
+  };
+  const caseScroll = () => Math.min(window.scrollY, window.scrollY + stageRef.current!.getBoundingClientRect().top - 80);
+  const travel = ({ id, back }: Flight, run: Animation) => {
+    if (back ? selectedId : id !== selectedId) return;
+    stopTravel.current?.();
+    stopTravel.current = travelWith(run, back, back ? caseScroll() : deskScroll());
+  };
 
   const flightDone = ({ id, back }: Flight) =>
     setFlights((all) => (back ? all.filter((f) => f.id !== id) : all.map((f) => (f.id === id ? { ...f, landed: true } : f))));
@@ -406,7 +448,11 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
     if (id === selectedId) return;
     clear();
     hidePage();
-    if (!reduced) setFlights((all) => [...sendBack(all).filter((f) => f.id !== id), { id, back: false, landed: false }]);
+    if (!reduced)
+      setFlights((all) => {
+        const flight = { id, back: false, landed: false };
+        return all.some((f) => f.id === id) ? sendBack(all).map((f) => (f.id === id ? flight : f)) : [...sendBack(all), flight];
+      });
     setSelectedId(id);
   };
 
@@ -414,11 +460,13 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
   const shelve = () => {
     if (!selectedId) return;
     hidePage();
+    // So it is seen going into its place.
+    reveal(selectedId);
     setFlights(sendBack);
     setSelectedId(null);
     setStopId(selectedId);
     focusSlot(selectedId);
-    caseRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    if (reduced) window.scrollTo(0, caseScroll());
   };
 
   // A new book on the desk: its Read button takes the focus its spine had, and the desk comes into view.
@@ -429,7 +477,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
     const step = refocus.current;
     refocus.current = null;
     (step ? deskRef.current?.querySelector<HTMLElement>(`[data-step="${step}"]`) : readRef.current)?.focus({ preventScroll: true });
-    spotRef.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    if (reduced) window.scrollTo(0, deskScroll());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -618,7 +666,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
               {shades.map(({ id, x, w, h }) => {
                 const doc = byId.get(id);
                 const forward = away.has(id) || (theme !== null && doc && marksUnder(doc, theme) > 0);
-                return doc && !forward && <i key={id} style={{ left: x + 24, width: w - 24, height: h - 24 }} />;
+                return doc && <i key={id} data-off={forward || undefined} style={{ left: x + 24, width: w - 24, height: h - 24 }} />;
               })}
             </div>
             <div className="row">
@@ -642,7 +690,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
                               doc={doc}
                               look={look}
                               tabs={tabColors.get(doc.id)!}
-                              near={near ? near.has(doc.id) : index++ < FIRST_NEAR}
+                              near={(near ? near.has(doc.id) : index++ < FIRST_NEAR) || away.has(doc.id)}
                               out={away.has(doc.id)}
                               step={theme !== null && marksUnder(doc, theme) > 0}
                               lean={i > 1 && i === run.docs.length - 1 && look.h % 3 === 0}
@@ -740,7 +788,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
       {flights.map((f) => {
         const doc = byId.get(f.id);
         const look = looks.get(f.id);
-        return doc && look ? <FlyingBook key={f.id} flight={f} doc={doc} look={look} tabs={tabColors.get(f.id)!} route={route} onDone={flightDone} /> : null;
+        return doc && look ? <FlyingBook key={f.id} flight={f} doc={doc} look={look} tabs={tabColors.get(f.id)!} route={route} shelfBook={shelfBook} onLeave={travel} onDone={flightDone} /> : null;
       })}
 
       {/* ── The hand-drawn line and its note ── */}

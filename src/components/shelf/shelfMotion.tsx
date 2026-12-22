@@ -9,40 +9,109 @@ import { Book } from './ShelfBook';
 import { DEPTH, type Look } from './shelfLook';
 
 /* ── The flight ────────────────────────────────────────────────────────────
-   The book is lifted out of its place, turns its cover to the reader on the way down, lands, and the
-   cover swings open. Shelving plays the same flight backwards, a little faster. Both ways are eased, one
-   way only: no spring, no overshoot. */
-export const FLIGHT_MS = 1400;
-export const SHELVE_RATE = 1.1;
+   One clock, in ms, played forwards to the desk and backwards to the shelf: the book is pulled out of
+   its place spine first, past the books beside it (PULL), comes down to the desk turning its cover to
+   the reader while the window travels with it (GLIDE), and the cover swings open (COVER). The parts
+   overlap, so it never stops on the way. Every curve goes one way only: no spring, no overshoot.
+
+   Between its neighbours it is the shelf's own book that moves, so they hide what they should; once it
+   is clear of them the flying one, in the same pose, takes over. */
+const PULL = [0, 340] as const;
+const GLIDE = [270, 1000] as const;
+const COVER = [960, 1420] as const;
+export const FLIGHT_MS = 1420;
+export const SHELVE_RATE = 1.08;
+const EYE = 1500;
+
+const soft = (t: number) => (1 - Math.cos(Math.PI * clamp01(t))) / 2;
+const during = ([from, to]: readonly [number, number], ms: number) => soft((ms - from) / (to - from));
 
 export interface Point {
   x: number;
   y: number;
 }
-/** Both ends in the stage's coordinates, so the page may scroll meanwhile. `scale`: the open page's height over the book's. */
+/** Where the middle of a book's spine is, in the stage's coordinates, how it is turned (degrees), and the point it is seen from. */
+export interface Pose extends Point {
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  s: number;
+  eye: Point;
+}
 export interface Route {
-  from: Point;
-  to: Point;
-  scale: number;
+  /** As it stands on the shelf, leaning out if it is pointed at; `at` is where that place is. */
+  slot: Pose & { at: Point };
+  /** Clear of the books beside it. */
+  out: Pose;
+  /** Closed on the desk's right page. */
+  desk: Pose;
+  /** Its place is in the visible part of the shelf. */
+  seen: boolean;
 }
 
-export function flightFrames({ from, to, scale }: Route, w: number, h: number): Keyframe[] {
-  const d = h * DEPTH;
-  const pose = (p: Point, z: number, rx: number, ry: number, s: number) =>
-    `translate(${p.x - w / 2}px,${p.y - h / 2}px) perspective(1500px) translateZ(${z}px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(${s},${s},${s})`;
-  const down = pose(to, (-w / 2) * scale, 0, -90, scale);
-  return [
-    { offset: 0, transform: pose(from, -d / 2, -4, 0, 1), easing: 'cubic-bezier(.45,0,.75,.6)' },
-    { offset: 0.2, transform: pose({ x: from.x, y: from.y - 26 }, -d / 2 + 90, -7, -8, 1), easing: 'cubic-bezier(.3,.35,.2,1)' },
-    { offset: 0.7, transform: down },
-    { offset: 1, transform: down }
-  ];
+const mixPose = (a: Pose, b: Pose, e: number): Pose => ({
+  x: mix(a.x, b.x, e),
+  y: mix(a.y, b.y, e),
+  z: mix(a.z, b.z, e),
+  rx: mix(a.rx, b.rx, e),
+  ry: mix(a.ry, b.ry, e),
+  rz: mix(a.rz, b.rz, e),
+  s: mix(a.s, b.s, e),
+  eye: { x: mix(a.eye.x, b.eye.x, e), y: mix(a.eye.y, b.eye.y, e) }
+});
+
+/** The visible part of the shelf: what stands out of it is cut off. */
+export interface Frame {
+  left: number;
+  right: number;
+  floor: number;
 }
-const COVER_FRAMES: Keyframe[] = [
-  { transform: 'rotateY(90deg)' },
-  { offset: 0.62, transform: 'rotateY(90deg)', easing: 'cubic-bezier(.6,0,.2,1)' },
-  { transform: 'rotateY(-90deg)' }
-];
+/** A book pulled out of its place, past its neighbours, and still inside the shelf's frame. */
+export function pulledOut(slot: Pose, w: number, h: number, frame: Frame): Pose {
+  const z = h * DEPTH + 16;
+  const { eye } = slot;
+  // Nearer the eye it looks larger and further out, so it is lifted and drawn in until all of it still shows.
+  const flat = (edge: number, from: number) => from + (edge - from) * (1 - z / EYE);
+  const x = Math.max(flat(frame.left + 2, eye.x) + w / 2, Math.min(flat(frame.right - 2, eye.x) - w / 2, slot.x));
+  return { ...slot, x, y: Math.min(slot.y - 20, flat(frame.floor - 6, eye.y) - h / 2), z, rx: 0, rz: 0 };
+}
+
+/** How far down the way from the shelf to the desk it is, 0 to 1: across first, then down. The window goes by it too. */
+export const descent = (ms: number) => during(GLIDE, ms) ** 2;
+
+export function poseAt({ slot, out, desk }: Route, ms: number): Pose {
+  const near = mixPose(slot, out, during(PULL, ms));
+  const e = during(GLIDE, ms);
+  return { ...mixPose(near, desk, e), x: mix(near.x, desk.x, 1 - (1 - e) ** 2), y: mix(near.y, desk.y, descent(ms)) };
+}
+/** Degrees the cover is turned: 90 closed, -90 open. */
+export const coverAt = (ms: number) => 90 - 180 * during(COVER, ms);
+
+/** When the flying book takes over from the shelf's: the back of it has passed the spines beside it. */
+export function handOver(route: Route, h: number): number {
+  let ms = 0;
+  while (ms < GLIDE[1] && poseAt(route, ms).z < h * DEPTH + 4) ms += 4;
+  return ms;
+}
+
+const turned = (p: Pose) => `rotateX(${p.rx}deg) rotateY(${p.ry}deg) rotateZ(${p.rz}deg) scale3d(${p.s},${p.s},${p.s})`;
+/** Drawn over the stage by itself, so it brings the shelf's perspective with it and trades it for its own. */
+export const airborne = (p: Pose, w: number, h: number) =>
+  `translate(${p.eye.x - w / 2}px,${p.eye.y - h / 2}px) perspective(${EYE}px) translate3d(${p.x - p.eye.x}px,${p.y - p.eye.y}px,${p.z}px) ${turned(p)}`;
+/** The same pose for the shelf's own book, which stands at `at` in the shelf's perspective and turns about its foot. */
+export const onShelf = (p: Pose, at: Point, w: number, h: number) =>
+  `translate(${w / 2}px,${-h / 2}px) translate3d(${p.x - at.x}px,${p.y - at.y}px,${p.z}px) ${turned(p)} translate(${-w / 2}px,${h / 2}px)`;
+
+const STEPS = 72;
+const sampled = (at: (ms: number) => string): Keyframe[] => Array.from({ length: STEPS + 1 }, (_, i) => ({ transform: at((i / STEPS) * FLIGHT_MS) }));
+/** Straight lines between values at given ms. */
+const between = (name: string, ...stops: [ms: number, value: string | number][]): Keyframe[] => {
+  const all = stops.map(([ms, value]) => ({ offset: clamp01(ms / FLIGHT_MS), [name]: value }));
+  return [{ ...all[0], offset: 0 }, ...all, { ...all[all.length - 1], offset: 1 }];
+};
+const cast = (y1: number, r1: number, a1: number, y2: number, r2: number, a2: number) =>
+  `drop-shadow(0 ${y1}px ${r1}px rgb(0 0 0 / ${a1})) drop-shadow(0 ${y2}px ${r2}px rgb(0 0 0 / ${a2}))`;
 
 export interface Flight {
   id: string;
@@ -59,8 +128,13 @@ export const FlyingBook: React.FC<{
   tabs: string;
   /** Measured when it leaves, either way: the shelf may have been scrolled since. */
   route: (id: string) => Route | null;
+  /** The book itself on the shelf. */
+  shelfBook: (id: string) => HTMLElement | null;
+  /** It has set out; `run` is the flight's clock. */
+  onLeave: (flight: Flight, run: Animation) => void;
   onDone: (flight: Flight) => void;
-}> = ({ flight, doc, look, tabs, route, onDone }) => {
+}> = ({ flight, doc, look, tabs, route, shelfBook, onLeave, onDone }) => {
+  const flyer = useRef<HTMLDivElement>(null);
   const book = useRef<HTMLDivElement>(null);
   const cover = useRef<HTMLDivElement>(null);
   const live = useRef({ flight, onDone });
@@ -70,21 +144,48 @@ export const FlyingBook: React.FC<{
 
   useLayoutEffect(() => {
     const el = book.current!;
+    const stands = shelfBook(doc.id);
+    const was = runs.current;
+    const at = Number(was[0]?.currentTime ?? 0);
+    const aloft = at > 0 && at < FLIGHT_MS;
+    const before = aloft && el.getBoundingClientRect();
+    // Off, so that the shelf's book is measured as it stands.
+    was.forEach((run) => run.cancel());
     const way = route(doc.id);
-    if (!way) return live.current.onDone(live.current.flight);
-    const frames = flightFrames(way, el.offsetWidth, el.offsetHeight);
-    if (!runs.current.length) {
-      const timing = { duration: FLIGHT_MS, fill: 'both' } as const;
-      const fly = el.animate(frames, timing);
-      fly.onfinish = () => live.current.onDone(live.current.flight);
-      runs.current = [fly, cover.current!.animate(COVER_FRAMES, timing)];
-      return;
-    }
-    (runs.current[0].effect as KeyframeEffect).setKeyframes(frames);
-    for (const run of runs.current) {
+    if (!way || !stands) return live.current.onDone(live.current.flight);
+    const { offsetWidth: w, offsetHeight: h } = el;
+    const swap = handOver(way, h);
+    const side = cover.current!.firstElementChild as HTMLElement;
+    flyer.current!.style.setProperty('--grown', String(way.desk.s));
+    const timing = { duration: FLIGHT_MS, fill: 'both' } as const;
+    const lit = GLIDE[0] + 420;
+    const next = [
+      el.animate(sampled((ms) => airborne(poseAt(way, ms), w, h)), timing),
+      cover.current!.animate(sampled((ms) => `rotateY(${coverAt(ms)}deg)`), timing),
+      // Out of sight on the shelf, it has no place to come from or go to: it fades at the shelf's edge.
+      flyer.current!.animate(way.seen ? between('opacity', [swap, 0], [swap, 1]) : between('opacity', [swap, 0], [swap + 140, 1]), timing),
+      flyer.current!.animate(between('filter', [swap, cast(3, 3, 0, 18, 18, 0)], [lit, cast(8, 8, 0.2, 40, 30, 0.3)], [GLIDE[1], cast(3, 3, 0.3, 18, 18, 0.28)]), timing),
+      stands.animate(sampled((ms) => onShelf(poseAt(way, ms), way.slot.at, w, h)), timing),
+      // Two frames longer than it has to be: the flying one is over it by then.
+      stands.animate(between('visibility', [swap + 34, 'visible'], [swap + 34, 'hidden']), timing),
+      side.animate(between('opacity', [swap, 1], [lit, 0]), { ...timing, pseudoElement: '::after' }),
+      side.firstElementChild!.animate(between('opacity', [swap, 0], [lit, 1]), timing),
+      ...[...el.querySelectorAll('.tab')].map((tab) => tab.animate(between('opacity', [swap, 1], [lit, 0]), timing))
+    ];
+    for (const run of next) {
+      run.currentTime = at;
       run.updatePlaybackRate(back ? -SHELVE_RATE : 1);
       run.play();
     }
+    runs.current = next;
+    next[0].onfinish = () => live.current.onDone(live.current.flight);
+    // Turned round in the air after the shelf was scrolled: it eases onto its new way instead of jumping.
+    if (before) {
+      const now = el.getBoundingClientRect();
+      const [x, y] = [before.x + before.width / 2 - now.x - now.width / 2, before.y + before.height / 2 - now.y - now.height / 2];
+      if (Math.abs(x) + Math.abs(y) > 1) flyer.current!.animate([{ translate: `${x}px ${y}px` }, { translate: '0 0' }], { duration: 400, easing: 'cubic-bezier(.3,0,.2,1)' });
+    }
+    onLeave(live.current.flight, next[0]);
     // Only a change of direction starts it again; everything else is read when it does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [back]);
@@ -97,11 +198,54 @@ export const FlyingBook: React.FC<{
   );
 
   return (
-    <div className="flyer" aria-hidden="true" style={{ visibility: flight.landed ? 'hidden' : undefined }}>
+    <div ref={flyer} className="flyer" aria-hidden="true" style={{ visibility: flight.landed ? 'hidden' : undefined }}>
       <Book doc={doc} look={look} tabs={tabs} full bookRef={book} coverRef={cover} />
     </div>
   );
 };
+
+/** Keys that scroll the page: pressing one, like the wheel, a touch or a press, takes the window back from the book. */
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', ' ', 'Home', 'End']);
+
+/** The window travels with a book: down to `goal` (a scroll position) as it comes down, or up to it as it goes back. */
+export function travelWith(run: Animation, back: boolean, goal: number): () => void {
+  const page = document.scrollingElement!;
+  const from = page.scrollTop;
+  const to = Math.max(0, Math.min(goal, page.scrollHeight - page.clientHeight));
+  const since = descent(Number(run.currentTime ?? 0));
+  const whole = (back ? 0 : 1) - since;
+  // Input that started the flight is still on its way up to the window when these listeners go on.
+  const began = performance.now();
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('wheel', onWheel);
+    window.removeEventListener('touchstart', stop);
+    window.removeEventListener('pointerdown', onInput, true);
+    window.removeEventListener('keydown', onInput, true);
+  };
+  // A sideways one is for the shelf, and a resting finger is for nothing.
+  const onWheel = (e: WheelEvent) => {
+    if (Math.abs(e.deltaY) > 2 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) stop();
+  };
+  const onInput = (e: Event) => {
+    if (e.timeStamp >= began && (!(e instanceof KeyboardEvent) || SCROLL_KEYS.has(e.key))) stop();
+  };
+  const move = () => {
+    // Called off: the book is gone from the shelf, and the window stays where it is.
+    if (run.currentTime === null) return stop();
+    page.scrollTop = mix(from, to, (descent(Number(run.currentTime)) - since) / whole);
+    if (run.playState === 'finished') stop();
+    else frame = requestAnimationFrame(move);
+  };
+  if (whole === 0 || Math.abs(to - from) < 1) return stop;
+  window.addEventListener('wheel', onWheel, { passive: true });
+  window.addEventListener('touchstart', stop, { passive: true });
+  window.addEventListener('pointerdown', onInput, true);
+  window.addEventListener('keydown', onInput, true);
+  frame = requestAnimationFrame(move);
+  return stop;
+}
 
 const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const mix = (a: number, b: number, e: number) => a + (b - a) * e;

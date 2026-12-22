@@ -168,6 +168,8 @@ export function createPlayer(still: boolean) {
   const demos = new Map<Element, Demo>();
   // The one demo allowed to move: two scenes moving side by side would pull the eye about.
   let current: Demo | null = null;
+  /** In a deck, the card in front, which alone may play; `null` while the cards change places. */
+  let front: Element | null | undefined;
   const only = (d: Demo) => {
     current = d;
     demos.forEach((x) => x !== d && (x.clock.on = false));
@@ -175,11 +177,12 @@ export function createPlayer(still: boolean) {
   };
   /** The current demo while it can move; else one that was held part way; else the next not yet played. */
   const next = () => {
+    if (front === null) return demos.forEach((d) => (d.clock.on = false));
     if (current?.busy && current.seen) return only(current);
     const all = [...demos.values()];
     const held = all.find((d) => d.busy && d.seen);
     if (held) return only(held);
-    for (const [stage, d] of demos) if (d.ready && !d.played) return play(stage);
+    for (const [stage, d] of demos) if (d.ready && !d.played && (front === undefined || front === stage)) return play(stage);
     demos.forEach((d) => (d.clock.on = false));
   };
   const seen = new IntersectionObserver(
@@ -227,6 +230,19 @@ export function createPlayer(still: boolean) {
       if (!still) seen.observe(stage);
     },
     play,
+    /** The card in front of a deck: it plays once it has settled there. The others go back to their first picture. */
+    lead(stage: Element, settled: boolean) {
+      front = settled ? stage : null;
+      demos.forEach((d, s) => {
+        if (s === stage || !d.played) return;
+        d.played = d.busy = false;
+        d.clock.stop();
+        d.ptr.show(false);
+        qq(d.root, '[data-down]').forEach((x) => x.removeAttribute('data-down'));
+        d.scene.set(d.root, false);
+      });
+      next();
+    },
     show(stage: Element, done: boolean) {
       const d = demos.get(stage);
       d?.scene.set(d.root, done);

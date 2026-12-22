@@ -104,7 +104,13 @@ export const Book = memo<{
         </div>
       )}
       <div className="cover" ref={coverRef}>
-        <div className="outside">{full && <b>{doc.title}</b>}</div>
+        <div className="outside">
+          {full && (
+            <span className="boards">
+              <b>{doc.title}</b>
+            </span>
+          )}
+        </div>
         {full && (
           <div className="inside">
             <TitlePage doc={doc} />
