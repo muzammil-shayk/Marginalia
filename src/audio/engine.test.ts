@@ -461,3 +461,28 @@ test('setting the volume before any sound is chosen marks none as last played', 
   f.audio.setVolume(0.7);
   assert.deepEqual(f.audio.getState().ambience, { normal: { volume: 0.7 } });
 });
+
+test('picking another version during a try switches the try at once, even while loading', async () => {
+  const f = fake();
+  f.audio.setVariant('rain', 'rain-2');
+  await f.settle();
+  assert.deepEqual(f.loads, [], 'not being tried: nothing starts');
+
+  f.audio.preview('rain', 'rain-2');
+  await f.settle();
+  f.audio.setVariant('fan', 'fan-1');
+  assert.deepEqual(f.loads, ['rain-2'], 'another sound: the try is left alone');
+  f.audio.setVariant('rain', 'rain-3');
+  assert.deepEqual(f.audio.getState().preview, { kind: 'rain', id: 'rain-3' });
+  assert.deepEqual(f.sounding(), [], 'the old one stops without waiting for the new one');
+  await f.settle();
+  assert.deepEqual(f.sources.map((s) => s.buffer.id), ['rain-2', 'rain-3']);
+
+  f.hold('rain-4', 'rain-1');
+  f.audio.setVariant('rain', 'rain-4');
+  f.audio.setVariant('rain', 'rain-1');
+  await f.release('rain-1');
+  await f.release('rain-4');
+  assert.deepEqual(f.sources.map((s) => s.buffer.id), ['rain-2', 'rain-3', 'rain-1']);
+  assert.deepEqual(f.audio.getState().preview, { kind: 'rain', id: 'rain-1' });
+});

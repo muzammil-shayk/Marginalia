@@ -231,6 +231,8 @@ export function createReadingAudio({
       set({ soundVariants: { ...state.soundVariants, [kind]: id } });
       // What is sounding (or about to) crosses over to the new version.
       if (kind !== 'pageTurn' && (wanted?.kind ?? voice?.kind) === kind) start(kind as AmbientSound);
+      // Otherwise a try of this sound starts over with it.
+      else if (state.preview?.kind === kind) this.preview(kind, id);
     },
     setVolume(value: number) {
       if (!Number.isFinite(value)) return;

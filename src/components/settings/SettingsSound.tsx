@@ -45,20 +45,16 @@ export const SettingsSound: React.FC = () => {
                 {failed?.kind === kind && 'This sound did not load. Try it again.'}
               </small>
             </div>
-            {variants.length > 1 ? (
-              <span className="pick">
-                <select aria-label={`${name} version`} value={id} onChange={(e) => readingAudio.setVariant(kind, e.target.value)}>
-                  {variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown />
-              </span>
-            ) : (
-              <span className="sound-only">{variants[0].name}</span>
-            )}
+            <span className="pick">
+              <select aria-label={`${name} version`} value={id} onChange={(e) => readingAudio.setVariant(kind, e.target.value)}>
+                {variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown />
+            </span>
             <button
               type="button"
               className="btn small w-[72px]"
