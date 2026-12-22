@@ -6,7 +6,7 @@
 
 import { Router } from 'express';
 import { catchAsyncErrors } from './asyncRoutes';
-import { checkpointMarkBackup, getDocument, listMarkBackups, restoreMarkBackup } from './documentStore';
+import { checkpointMarkBackup, getBackend, listMarkBackups } from './documentStore';
 
 const router = catchAsyncErrors(Router());
 
@@ -22,12 +22,13 @@ router.post('/documents/:id/backups/checkpoint', async (req, res) => {
 
 /** `{ meta, annotations }` after the restore; 404 when the document or backup is missing. */
 router.post('/documents/:id/backups/:backupId/restore', async (req, res) => {
-  const meta = await restoreMarkBackup(req.params.id, req.params.backupId);
+  const store = getBackend(); // the answer reads the library that was restored
+  const meta = await store.restoreMarkBackup(req.params.id, req.params.backupId);
   if (!meta) {
     res.status(404).json({ error: 'That backup or document no longer exists.' });
     return;
   }
-  const doc = await getDocument(req.params.id);
+  const doc = await store.getDocument(req.params.id);
   console.log(`[Marginalia] restored mark backup ${req.params.backupId} on ${req.params.id}`);
   res.json({ meta, annotations: doc?.annotations ?? [] });
 });

@@ -243,6 +243,21 @@ test('a corrupt settings.json is backed up to .bad before the key write', async 
   assert.deepEqual(await backend.getSettings(), { geminiApiKey: 'k' });
 });
 
+test('only a missing settings.json means no settings; one that cannot be read is an error and is left alone', async (t) => {
+  const { backend, root } = await tempStore(t);
+  const file = path.join(root, 'settings.json');
+  assert.equal(await backend.getSettings(), null);
+  // A folder in its place: a read error on every system, without depending on permissions.
+  await fs.mkdir(file);
+  await assert.rejects(backend.getSettings());
+  await assert.rejects(backend.saveClientSettings({ a: 1 }));
+  assert.deepEqual((await fs.readdir(root)).filter((n) => n.startsWith('settings')), ['settings.json']);
+  // A corrupt file can be read: it is replaced by the next save, which keeps a copy (tests above).
+  await fs.rmdir(file);
+  await fs.writeFile(file, '{not json');
+  assert.equal(await backend.getSettings(), null);
+});
+
 test('a second settings corruption keeps the first .bad copy', async (t) => {
   const { backend, root } = await tempStore(t);
   await fs.writeFile(path.join(root, 'settings.json'), 'first');

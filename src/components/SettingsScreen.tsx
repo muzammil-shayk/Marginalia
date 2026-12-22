@@ -9,11 +9,13 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Sparkles, Check, HardDrive, FolderOpen, Loader2, Info, RotateCcw } from './icons';
 import { Screen, TransitionType, UserSettings } from '../types';
 import { markManualUpdateCheck } from './UpdatePrompt';
 import { ThemeManager } from './ThemeManager';
 import { localThemeStore } from './themeStore';
+import { folderNotice, type SwitchResult } from '../hooks/librarySwitch';
 import {
   AppInfo,
   StorageInfo,
@@ -24,6 +26,7 @@ import {
   setAiEnabled,
   saveGeminiConfig,
   type GeminiConfig,
+  type StorageChangeResult,
   fetchStorageInfo,
   listStoredDocuments
 } from '../utils/documentStorage';
@@ -36,17 +39,15 @@ interface SettingsScreenProps {
   onUpdateSettings: (updater: (prev: UserSettings) => UserSettings) => void;
   onNavigate: (screen: Screen, transition?: TransitionType) => void;
   isDark?: boolean;
-  /** Lets the library list refresh after the storage folder changes underneath it. */
-  onStorageChanged?: () => void;
+  /** Runs a change of library folder without carrying the old library's settings along (App). */
+  onChangeStorage: (change: () => Promise<StorageChangeResult>) => Promise<SwitchResult & { moved?: number }>;
   /** Opens the What's New changelog modal. */
   onOpenChangelog?: () => void;
   /** Opens the first-run picture tour again. */
   onShowTutorial?: () => void;
 }
 
-/** Shown when the folder switched but main could not write it to config.json. */
-const SAVE_FAILED_NOTICE =
-  'Folder changed for this session, but the setting could not be saved; it will reset after restart.';
+const CHANGING_NOTICE = 'Changing the folder. Marginalia can be used again when this is done.';
 
 function formatBytes(bytes: number): string {
   if (!bytes) return '0 MB';
@@ -59,7 +60,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onUpdateSettings,
   onNavigate,
   isDark = false,
-  onStorageChanged,
+  onChangeStorage,
   onOpenChangelog,
   onShowTutorial
 }) => {
@@ -68,7 +69,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [libraryStats, setLibraryStats] = useState<{ count: number; bytes: number } | null>(null);
   const [isChangingFolder, setIsChangingFolder] = useState(false);
-  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<{ text: string; warn: boolean } | null>(null);
 
   /**
    * The Gemini key, held only as a draft here.
@@ -157,45 +158,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     markManualUpdateCheck(bridge.checkForUpdates());
   };
 
+  const changeFolder = async (change: () => Promise<StorageChangeResult>, done: (moved?: number) => string) => {
+    setIsChangingFolder(true);
+    setStorageNotice({ text: CHANGING_NOTICE, warn: true });
+    const { text, warn, reread } = await folderNotice(() => onChangeStorage(change), (result) => done(result.moved));
+    if (reread) await loadStorage();
+    setStorageNotice(text ? { text, warn } : null);
+    setIsChangingFolder(false);
+  };
+
   const handleChangeFolder = async () => {
     if (!bridge) return;
-    setIsChangingFolder(true);
-    setStorageNotice(null);
-    try {
-      const result = await bridge.chooseStorageDir();
-      if (result.changed) {
-        await loadStorage();
-        onStorageChanged?.();
-        setStorageNotice(
-          result.error === 'config-save-failed'
-            ? SAVE_FAILED_NOTICE
-            : result.moved
-            ? `Moved ${plural(result.moved, 'file')} to the new folder.`
-            : 'Storage folder changed.'
-        );
-      }
-    } finally {
-      setIsChangingFolder(false);
-    }
+    await changeFolder(
+      () => bridge.chooseStorageDir(),
+      (moved) => (moved ? `Moved ${plural(moved, 'file')} to the new folder.` : 'Storage folder changed.')
+    );
   };
 
   const handleResetFolder = async () => {
     if (!bridge) return;
-    setIsChangingFolder(true);
-    try {
-      const result = await bridge.resetStorageDir();
-      if (result.changed) {
-        await loadStorage();
-        onStorageChanged?.();
-        setStorageNotice(
-          result.error === 'config-save-failed'
-            ? SAVE_FAILED_NOTICE
-            : 'Storage folder restored to the default location.'
-        );
-      }
-    } finally {
-      setIsChangingFolder(false);
-    }
+    await changeFolder(
+      () => bridge.resetStorageDir(),
+      () => 'Storage folder restored to the default location.'
+    );
   };
 
   const [expandedLegalDoc, setExpandedLegalDoc] = useState<'privacy' | 'terms' | null>(null);
@@ -452,10 +437,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
           {storageNotice && (
             <p className="text-[12px] text-gold dark:text-gold flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              {storageNotice}
+              {storageNotice.warn ? <Info className="w-3.5 h-3.5 shrink-0" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
+              {storageNotice.text}
             </p>
           )}
+          {/* Outside #app-container, which is inert while the folder changes, so it is still announced. */}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div role="status" className="sr-only">
+                {storageNotice?.text}
+              </div>,
+              document.body
+            )}
 
           {bridge ? (
             <div className="flex flex-wrap items-center gap-2 pt-1">

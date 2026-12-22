@@ -92,9 +92,19 @@ const BACKUP_FILE = /^\d{13,}\.json$/;
 
 /** Lock key for settings.json; ids are 32 hex chars, so this can never collide with one. */
 const SETTINGS_LOCK = 'settings';
+
+/** The settings in `raw`, or null when it is not a JSON object. */
+function parseSettings(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 /** Lock key for folders.json. */
 const FOLDERS_LOCK = 'folders';
-/** How long a deleted folder can still be brought back (the Undo after a delete). */
+/** A deleted folder can be brought back (Undo) for at least this long: see `deleteFolder`. */
 const FOLDER_UNDO_MS = 24 * 60 * 60 * 1000;
 const NO_FOLDER = 'That folder no longer exists.';
 
@@ -142,6 +152,8 @@ export class LocalDocumentBackend implements DocumentBackend {
   private docsDir: string;
   private originalsDir: string;
 
+  /** The damaged settings.json this library moved aside, by file name. */
+  keptSettingsCopy: string | null = null;
   private settingsPath: string;
   private foldersPath: string;
   private backupsDir: string;
@@ -894,7 +906,8 @@ export class LocalDocumentBackend implements DocumentBackend {
 
   /**
    * The folder is only marked deleted, and its books keep pointing at it (which reads as loose), so
-   * `restoreFolder` has everything it needs. Ones deleted over a day ago are erased here for good.
+   * `restoreFolder` has everything it needs. Nothing erases it on a timer: ones deleted over a day
+   * ago go for good here, at the next delete of any folder, and can be restored until then.
    */
   deleteFolder(id: string): Promise<void> {
     return this.changeFolders((file) => {
@@ -926,12 +939,17 @@ export class LocalDocumentBackend implements DocumentBackend {
   }
 
   async getSettings(): Promise<Record<string, unknown> | null> {
+    let raw: string;
     try {
-      const raw = await fs.readFile(this.settingsPath, 'utf-8');
-      return JSON.parse(raw);
-    } catch {
-      return null;
+      raw = await fs.readFile(this.settingsPath, 'utf-8');
+    } catch (err) {
+      if (errorCode(err) === 'ENOENT') return null;
+      throw err; // unreadable is not "none": the window would save its own over them
     }
+    if (parseSettings(raw)) return JSON.parse(raw);
+    // Damaged: move it aside now, so the reader can be told which file holds it.
+    const found = await this.withLock(SETTINGS_LOCK, () => this.readSettingsForMerge());
+    return Object.keys(found).length ? found : null;
   }
 
   /** Merges `patch` into the stored settings under the settings lock (the `/gemini-config` writer). */
@@ -957,7 +975,7 @@ export class LocalDocumentBackend implements DocumentBackend {
     });
   }
 
-  /** `{}` when there is no file; a corrupt file is copied to `settings.json.bad-<time>` first. */
+  /** `{}` when there is no file; a corrupt file is moved to `settings.json.bad-<time>` first. */
   private async readSettingsForMerge(): Promise<Record<string, unknown>> {
     let raw: string;
     try {
@@ -966,16 +984,13 @@ export class LocalDocumentBackend implements DocumentBackend {
       if (errorCode(err) === 'ENOENT') return {};
       throw err; // unreadable is not empty: writing from {} would drop the stored key
     }
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-    } catch {
-      /* handled below */
-    }
+    const parsed = parseSettings(raw);
+    if (parsed) return parsed;
     // Timestamped, so a second corruption never overwrites the first copy.
     const backup = `${this.settingsPath}.bad-${Date.now()}`;
-    await fs.copyFile(this.settingsPath, backup);
-    console.error(`[Marginalia] settings.json was corrupt; kept a copy as ${path.basename(backup)}`);
+    await fs.rename(this.settingsPath, backup);
+    this.keptSettingsCopy = path.basename(backup);
+    console.error(`[Marginalia] settings.json was corrupt; kept it as ${this.keptSettingsCopy}`);
     return {};
   }
 

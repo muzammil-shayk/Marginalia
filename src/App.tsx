@@ -45,6 +45,9 @@ import { isTypingTarget } from './components/pdf/workspaceKeys';
 import { withoutSecrets } from './hooks/settingsCache';
 import { mergeHydratedSettings } from './hooks/settingsHydration';
 import { flushAllPending, handleBeforeUnload } from './hooks/unloadFlush';
+import { createDebouncedSaver } from './hooks/debouncedSaver';
+import { keptCopyNotice, readSettings, switchLibrary, UNREAD_NOTICE, type SwitchResult } from './hooks/librarySwitch';
+import { DOC_STATE_PREFIX } from './components/pdf/workspace/docState';
 
 // ── Storage Keys ──
 const SETTINGS_KEY = 'marginalia_settings';       // localStorage — persists across sessions
@@ -239,6 +242,10 @@ export default function App() {
   const hasHydratedRemoteSettings = useRef(false);
   /** Re-render once the durable settings have been read, so the changelog check can run. */
   const [settingsHydrated, setSettingsHydrated] = useState(false);
+  /** They could not be read at launch: nothing is saved, and the reader must know. */
+  const [settingsUnread, setSettingsUnread] = useState(false);
+  /** Names the file that holds a damaged settings.json; shown in the same dialog. */
+  const [keptCopy, setKeptCopy] = useState<string | null>(null);
   /** Whether anything was already saved — i.e. whether this reader predates this version. */
   const hadStoredSettings = useRef(false);
   /** The current settings, for effects that must read them without depending on them. */
@@ -416,9 +423,11 @@ export default function App() {
      * empty too (the desktop build binds a new port each launch, and a different port is a
      * different origin), so there is nothing left holding the real values.
      */
-    const hydrate = async (attempt = 0) => {
-      const result = await fetchRemoteSettings();
-      if (cancelled) return;
+    const hydrate = async () => {
+      // A change of library folder may have read the settings meanwhile.
+      const stopped = () => cancelled || hasHydratedRemoteSettings.current;
+      const result = await readSettings(fetchRemoteSettings, { stopped });
+      if (stopped()) return;
       if (result.ok) {
         if (result.settings) {
           hadStoredSettings.current = true;
@@ -428,22 +437,23 @@ export default function App() {
         }
         hasHydratedRemoteSettings.current = true;
         setSettingsHydrated(true);
+        void keptCopyNotice().then(setKeptCopy);
         return;
       }
-      // Roughly 15 seconds of retries. Past that the store is genuinely unreachable, and the
-      // session runs on whatever is in memory WITHOUT ever writing it back, so nothing on disk is
-      // overwritten by a guess.
-      if (attempt < 20) {
-        window.setTimeout(() => void hydrate(attempt + 1), 750);
-        return;
-      }
+      // The session runs on whatever is in memory WITHOUT ever writing it back, so nothing on disk
+      // is overwritten by a guess, and the reader is told.
       console.error('[Marginalia] Could not read saved settings; not writing over them.');
+      setSettingsUnread(true);
     };
     void hydrate();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const [settingsSaver] = useState(() =>
+    createDebouncedSaver<UserSettings>({ save: (s) => saveRemoteSettings(s as unknown as Record<string, unknown>), delayMs: 400 })
+  );
 
   /**
    * Persist settings to localStorage immediately (fast, same-session cache) and to the durable
@@ -458,9 +468,8 @@ export default function App() {
     settingsRef.current = settings;
     saveSettings(settings);
     if (!hasHydratedRemoteSettings.current) return;
-    const timer = window.setTimeout(() => { void saveRemoteSettings(settings as unknown as Record<string, unknown>); }, 400);
-    return () => window.clearTimeout(timer);
-  }, [settings]);
+    settingsSaver.schedule(settings);
+  }, [settings, settingsSaver]);
 
   /**
    * Saves pending annotation autosaves (PDF workspace and text reader) when the window closes,
@@ -498,6 +507,10 @@ export default function App() {
   }, [currentScreen, folderId, analysisDoc, uploadedLibrary, documentNotes, documentFormats]);
 
   const isDark = settings.darkMode;
+  const closeUnread = useCallback(() => {
+    setSettingsUnread(false);
+    setKeptCopy(null);
+  }, []);
 
   const navigate = useCallback((screen: Screen, transition: TransitionType = 'push') => {
     setTransitionType(transition);
@@ -622,7 +635,51 @@ export default function App() {
     onBookRenamed: handleStoredDocumentRenamed,
     onFolderCreated: openFolder
   });
-  const { refresh: refreshLibrary, status: libraryStatus, foldersFailed } = library;
+  const { refresh: refreshLibrary, status: libraryStatus, foldersFailed, setToast, setOverlay } = library;
+
+  /** The window takes no input while the library folder changes: a change made then has no library to go to. */
+  const [switchingLibrary, setSwitchingLibrary] = useState(false);
+  /** The reader was told that something could not be saved; asking again changes the folder without it. */
+  const toldUnsaved = useRef(false);
+  const changeStorage = useCallback(
+    async (change: () => Promise<SwitchResult>) => {
+      setSwitchingLibrary(true);
+      try {
+        const result = await switchLibrary<UserSettings, SwitchResult>({
+          settings: settingsSaver,
+          change,
+          evenUnsaved: toldUnsaved.current,
+          closeOld: () => {
+            // The open book and its marks are the old library's, even if the new one has a copy of
+            // it. A pasted text that was never saved belongs to no library, and stays.
+            setAnalysisDoc((prev) => (prev.docId ? { title: '', text: '' } : prev));
+            setUploadedLibrary((prev) => prev.filter((d) => !d.docId));
+            setToast(null);
+            setOverlay(null);
+            Object.keys(localStorage).filter((key) => key.startsWith(DOC_STATE_PREFIX)).forEach((key) => localStorage.removeItem(key));
+            setLibraryRefreshToken((n) => n + 1);
+          },
+          read: async () => {
+            const read = await fetchRemoteSettings();
+            if (!read.ok) return { ok: false };
+            return { ok: true, settings: read.settings && mergeSettings(read.settings as Partial<UserSettings>) };
+          },
+          adopt: (next) => {
+            if (next) setSettings(next);
+            hadStoredSettings.current = Boolean(next);
+            hasHydratedRemoteSettings.current = true;
+            setSettingsHydrated(true);
+            void keptCopyNotice().then(setKeptCopy);
+          }
+        });
+        toldUnsaved.current = result.error === 'unsaved';
+        return result;
+      } finally {
+        setSwitchingLibrary(false);
+      }
+    },
+    [settingsSaver, setToast, setOverlay]
+  );
   const libraryScreen = currentScreen === 'home' || currentScreen === 'folder' || currentScreen === 'tracker';
   // Read again on the way in (marks and progress change while reading), and after an import or a new
   // document; not on the way out. The first read is for the sidebar too, whatever screen opens.
@@ -715,6 +772,7 @@ export default function App() {
   return (
     <div
       id="app-container"
+      inert={switchingLibrary}
       className={`min-h-screen flex flex-row font-sans transition-colors duration-200 overflow-x-clip w-full max-w-full ${
         isDark ? 'bg-night text-paper dark' : 'bg-paper text-ink'
       }`}
@@ -762,6 +820,12 @@ export default function App() {
             library.setView('shelf');
             library.setDeskRequest(id);
           }}
+        />
+        <ErrorDialog
+          open={settingsUnread || keptCopy !== null}
+          title="Could not read your settings"
+          message={keptCopy ?? UNREAD_NOTICE}
+          onClose={closeUnread}
         />
         <Toast message={library.toast} undoKey={!readingScreen} onClose={() => library.setToast(null)} />
 
@@ -931,7 +995,7 @@ export default function App() {
                         onUpdateSettings={setSettings}
                         onNavigate={navigate}
                         isDark={isDark}
-                        onStorageChanged={() => setLibraryRefreshToken((n) => n + 1)}
+                        onChangeStorage={changeStorage}
                         onOpenChangelog={handleOpenChangelog}
                         onShowTutorial={() => setTutorialRequested(true)}
                       />

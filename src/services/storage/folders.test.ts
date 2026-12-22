@@ -62,6 +62,27 @@ test('an empty, missing or overlong name is refused and nothing is written', asy
   assert.equal((await backend.createFolder(` ${'x'.repeat(60)} `)).name.length, 60);
 });
 
+test('a name is stored composed, without control or text-direction characters, and emoji stay whole', async (t) => {
+  const { backend } = await tempStore(t);
+  const made = async (name: string) => (await backend.createFolder(name)).name;
+  assert.equal(await made('Poe\u0301sie'), 'Po\u00e9sie');
+  await assert.rejects(backend.createFolder('Po\u00e9sie'), refused(409, /already/));
+  assert.equal(await made('\u202e Go\u0000th\u0085ic\u2066 \u200f\tnovels\u061c'), 'Gothic novels');
+  assert.equal(await made('Naive\u200b\u0301'), 'Naiv\u00e9');
+  assert.equal(await made('Bal\u200blads \u00adof\u00ad old'), 'Ballads of old');
+  const family = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
+  assert.equal(await made(family), family);
+  assert.equal(await made('\u2764\ufe0f'), '\u2764\ufe0f');
+});
+
+test('a name with nothing to see is refused', async (t) => {
+  const { backend, file } = await tempStore(t);
+  for (const bad of ['\u200b', '\u200d', ' \u2060\ufeff ', '\u202e\u202c', '\u0000', '\u3164', '\u2800', '\ufe0f', '\u0301']) {
+    await assert.rejects(backend.createFolder(bad), refused(400, /name/i), JSON.stringify(bad));
+  }
+  assert.equal(existsSync(file), false);
+});
+
 test('two folders cannot share a name, whatever its case', async (t) => {
   const { backend } = await tempStore(t);
   await backend.createFolder('Gothic');
@@ -292,6 +313,28 @@ test('a folders.json that is there but unreadable hides no book, and is never re
   assert.equal((await fs.stat(file)).isDirectory(), true);
 });
 
+test('a damaged folders.json that cannot be set aside is left alone: books are listed loose, changes refused', async (t) => {
+  const { root, backend, reopen, file } = await tempStore(t);
+  const gothic = await backend.createFolder('Gothic');
+  const id = await book(backend, 'Dracula');
+  await backend.moveDocument(id, gothic.id);
+  await fs.writeFile(file, '{"folders":[{"id');
+  const before = (await fs.readdir(root)).sort();
+  // A read-only library. The failure is made here, not with chmod, which Windows and root ignore.
+  const readOnly = async () => {
+    throw Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' });
+  };
+  t.mock.method(fs, 'rename', readOnly);
+  t.mock.method(console, 'error', () => {});
+  assert.deepEqual((await reopen().listDocuments()).map((d) => [d.title, d.folderId]), [['Dracula', null]]);
+  await assert.rejects(reopen().listFolders(), /EROFS/);
+  await assert.rejects(reopen().createFolder('Essays'), /EROFS/);
+  await assert.rejects(reopen().moveDocument(id, null), /EROFS/);
+  t.mock.restoreAll();
+  assert.equal(await fs.readFile(file, 'utf-8'), '{"folders":[{"id');
+  assert.deepEqual((await fs.readdir(root)).sort(), before);
+});
+
 test('a failed write leaves the folders as they were', async (t) => {
   const { backend, reopen, file } = await tempStore(t);
   await backend.createFolder('Gothic');
@@ -319,6 +362,12 @@ test('deleting a document forgets where it was filed, and leaves the folder', as
   assert.doesNotMatch(await fs.readFile(file, 'utf-8'), new RegExp(dracula));
   assert.deepEqual(await shelf(backend), { Carmilla: 'Gothic' });
   assert.deepEqual(await names(backend), ['Gothic']);
+});
+
+test('deleting a document in a library without folders makes no folders.json', async (t) => {
+  const { root, backend } = await tempStore(t);
+  assert.equal(await backend.deleteDocument(await book(backend, 'Dracula')), true);
+  assert.deepEqual((await fs.readdir(root)).filter((n) => n.startsWith('folders')), []);
 });
 
 test('a document is deleted even when the folder file cannot be read', async (t) => {

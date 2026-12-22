@@ -10,7 +10,7 @@
 
 import express, { Router } from 'express';
 import { catchAsyncErrors } from './asyncRoutes';
-import { attachOriginal, deleteDocument, getDocument, getOriginal, getSettings, listDocuments, saveDocument, updateDocument } from './documentStore';
+import { getBackend, getDocument, getOriginal, getSettings, listDocuments } from './documentStore';
 import { cleanTerms, documentUnits, traceParagraphs, type MotifDocResult } from '../utils/motifTrace';
 import { buildClassPack, parseClassPack } from '../utils/classPack';
 import type { Theme } from '../utils/themes';
@@ -86,7 +86,8 @@ router.post('/class-packs', express.json({ limit: '100mb' }), async (req, res) =
   const { pack } = parsed;
   const d = pack.document;
   try {
-    const meta = await saveDocument({
+    const store = getBackend(); // one library for every write below
+    const meta = await store.saveDocument({
       title: d.title,
       text: d.text,
       format: d.format,
@@ -95,16 +96,16 @@ router.post('/class-packs', express.json({ limit: '100mb' }), async (req, res) =
       textStyles: d.textStyles
     });
     if (d.original) {
-      const ok = await attachOriginal(meta.id, Buffer.from(d.original, 'base64'), d.filename);
+      const ok = await store.attachOriginal(meta.id, Buffer.from(d.original, 'base64'), d.filename);
       if (!ok) {
-        await deleteDocument(meta.id).catch(() => undefined);
+        await store.deleteDocument(meta.id).catch(() => undefined);
         res.status(500).json({ error: 'The document in this class pack could not be saved on this device.' });
         return;
       }
     }
-    const saved = pack.annotations.length ? await updateDocument(meta.id, { annotations: pack.annotations }) : null;
+    const saved = pack.annotations.length ? await store.updateDocument(meta.id, { annotations: pack.annotations }) : null;
     res.json({
-      meta: saved ?? (await listDocuments()).find((m) => m.id === meta.id) ?? meta,
+      meta: saved ?? (await store.listDocuments()).find((m) => m.id === meta.id) ?? meta,
       themes: pack.themes,
       teacher: pack.teacher,
       message: pack.message ?? null,

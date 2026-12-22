@@ -12,6 +12,7 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import type { AddressInfo } from 'net';
+import { jsonErrorHandler } from './src/services/asyncRoutes';
 
 let base = '';
 let root = '';
@@ -29,6 +30,7 @@ before(async () => {
   const server = await import('./server');
   store = await import('./src/services/documentStore');
   store.setStoreDirectory(root);
+  server.app.use(jsonErrorHandler); // as startServer does, after every route
   const listening = server.app.listen(0, '127.0.0.1');
   await new Promise((r) => listening.once('listening', r));
   base = `http://127.0.0.1:${(listening.address() as AddressInfo).port}`;
@@ -251,6 +253,22 @@ test('folder requests that cannot be done answer with a clear reason', async () 
   assert.deepEqual(await answer('DELETE', '/api/folders/..%2F..%2Fsettings'), [404, 'That folder no longer exists.']);
 });
 
+test('a disk failure on the folders answers 500 with a reason, not an empty list or a made folder', async (t) => {
+  const file = path.join(root, 'folders.json');
+  const saved = await fs.readFile(file).catch(() => null);
+  await fs.rm(file, { force: true });
+  await fs.mkdir(file); // reading it fails with EISDIR
+  t.after(async () => {
+    await fs.rm(file, { recursive: true });
+    if (saved) await fs.writeFile(file, saved);
+  });
+  t.mock.method(console, 'error', () => {});
+  const reason = { error: 'Something went wrong on this device. Please try again.' };
+  for (const res of [await fetch(`${base}/api/folders`), await json('POST', '/api/folders', { name: 'New' })]) {
+    assert.deepEqual([res.status, await res.json()], [500, reason]);
+  }
+});
+
 test('a class pack says nothing of the folder a book is in, and opens on the loose shelf', async () => {
   const meta = await store.saveDocument({ title: 'Taught', text: 'words', format: 'TXT' });
   const folder = await (await json('POST', '/api/folders', { name: 'Year 9 set texts' })).json();
@@ -259,4 +277,154 @@ test('a class pack says nothing of the folder a book is in, and opens on the loo
   assert.doesNotMatch(pack, new RegExp(`${folder.id}|Year 9`));
   const opened = await (await json('POST', '/api/class-packs', JSON.parse(pack))).json();
   assert.equal((await store.listDocuments()).find((d) => d.id === opened.meta.id)?.folderId, null);
+});
+
+test('settings that cannot be read are an error for the window, not "no settings"', async (t) => {
+  const { fetchRemoteSettings } = await import('./src/utils/documentStorage');
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => realFetch(`${base}${url}`, init));
+  t.mock.method(console, 'error', () => {});
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'marginalia-unreadable-'));
+  t.after(async () => {
+    store.setStoreDirectory(root);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  store.setStoreDirectory(dir);
+  assert.deepEqual(await fetchRemoteSettings(), { ok: true, settings: null });
+  await fs.mkdir(path.join(dir, 'settings.json'));
+  assert.deepEqual(await fetchRemoteSettings(), { ok: false });
+});
+
+test('search still finds books and marks when the settings cannot be read', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'marginalia-search-'));
+  t.after(async () => {
+    store.setStoreDirectory(root);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  t.mock.method(console, 'error', () => {});
+  store.setStoreDirectory(dir);
+  const meta = await store.saveDocument({ title: 'Walden', text: 'a quiet pond', format: 'TXT' });
+  await json('PUT', `/api/documents/${meta.id}/annotations`, { annotations: [{ id: 'm', kind: 'highlight', page: 1, color: '#ffd400', quote: 'quiet pond' }] });
+  await fs.mkdir(path.join(dir, 'settings.json'));
+  const res = await fetch(`${base}/api/documents/search?q=pond`);
+  assert.equal(res.status, 200);
+  const { results } = (await res.json()) as { results: { kind: string }[] };
+  assert.deepEqual(results.map((r) => r.kind), ['mark', 'document']);
+});
+
+/** Two libraries holding the same book. The first `method` call of the old one switches to the new one while it waits. */
+async function switchDuring(t: import('node:test').TestContext, method: string) {
+  const oldDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marginalia-old-'));
+  const newDir = await fs.mkdtemp(path.join(os.tmpdir(), 'marginalia-new-'));
+  t.after(async () => {
+    store.setStoreDirectory(root);
+    for (const dir of [oldDir, newDir]) await fs.rm(dir, { recursive: true, force: true });
+  });
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  store.setStoreDirectory(oldDir);
+  const meta = await store.saveDocument({ title: 'Walden', text: 'a quiet pond', format: 'TXT' });
+  await store.updateDocument(meta.id, { annotations: [{ id: 'a' }, { id: 'b' }] });
+  await store.updateDocument(meta.id, { annotations: [{ id: 'a' }] }); // leaves a set to restore
+  await fs.cp(oldDir, newDir, { recursive: true });
+  const arm = () => {
+    store.setStoreDirectory(oldDir);
+    const backend = store.getBackend() as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const real = backend[method].bind(backend);
+    backend[method] = async (...args) => {
+      const result = await real(...args);
+      store.setStoreDirectory(newDir);
+      return result;
+    };
+  };
+  const read = async (dir: string, id = meta.id) => {
+    store.setStoreDirectory(dir);
+    return store.getDocument(id);
+  };
+  const list = async (dir: string) => {
+    store.setStoreDirectory(dir);
+    return store.listDocuments();
+  };
+  const ids = async (dir: string) => (await read(dir))!.annotations.map((a) => a.id);
+  return { id: meta.id, oldDir, newDir, arm, read, list, ids };
+}
+
+test('marks saved while the library changes go to the library they were read from', async (t) => {
+  const lib = await switchDuring(t, 'getDocument');
+  lib.arm();
+  assert.equal((await json('PUT', `/api/documents/${lib.id}/annotations`, { annotations: [{ id: 'z' }] })).status, 200);
+  assert.deepEqual(await lib.ids(lib.oldDir), ['z']);
+  assert.deepEqual(await lib.ids(lib.newDir), ['a']);
+});
+
+test('a restore of marks stays in one library', async (t) => {
+  const lib = await switchDuring(t, 'getDocument');
+  lib.arm();
+  assert.equal((await fetch(`${base}/api/documents/${lib.id}/annotations/restore`, { method: 'POST' })).status, 200);
+  assert.deepEqual(await lib.ids(lib.oldDir), ['a', 'b']);
+  assert.deepEqual(await lib.ids(lib.newDir), ['a']);
+});
+
+test('a move to a folder and a rename stay in one library', async (t) => {
+  const lib = await switchDuring(t, 'moveDocument');
+  lib.arm();
+  const res = await json('PATCH', `/api/documents/${lib.id}`, { folderId: null, title: 'Renamed' });
+  assert.equal((await res.json()).title, 'Renamed');
+  assert.equal((await lib.read(lib.oldDir))!.title, 'Renamed');
+  assert.equal((await lib.read(lib.newDir))!.title, 'Walden');
+});
+
+test('an HTML import puts the record and its file in one library', async (t) => {
+  const { setHtmlToPdfRenderer } = await import('./server');
+  setHtmlToPdfRenderer(async () => Buffer.from('%PDF-1.4'));
+  const lib = await switchDuring(t, 'saveDocument');
+  lib.arm();
+  const res = await json('POST', '/api/documents/from-html', { title: 'Page', text: 'words', html: '<p>words</p>' });
+  assert.equal(res.status, 200);
+  const { id } = await res.json();
+  assert.ok((await lib.read(lib.oldDir, id))!.originalBytes > 0);
+  assert.equal((await lib.list(lib.newDir)).length, 1);
+});
+
+test('a class pack opens wholly in one library', async (t) => {
+  const lib = await switchDuring(t, 'saveDocument');
+  await store.updateDocument(lib.id, { annotations: [{ id: 'm', kind: 'highlight', page: 1, color: '#ffd400', quote: 'quiet pond' }] });
+  const pack = await (await fetch(`${base}/api/documents/${lib.id}/class-pack`)).text();
+  lib.arm();
+  const res = await json('POST', '/api/class-packs', JSON.parse(pack));
+  assert.equal(res.status, 200);
+  const { meta } = await res.json();
+  assert.equal((await lib.read(lib.oldDir, meta.id))!.annotations.length, 1);
+  assert.equal((await lib.list(lib.newDir)).length, 1);
+});
+
+test('a restored mark backup answers with the marks of the library it was restored in', async (t) => {
+  const lib = await switchDuring(t, 'restoreMarkBackup');
+  store.setStoreDirectory(lib.oldDir);
+  await store.checkpointMarkBackup(lib.id);
+  const [backup] = await store.listMarkBackups(lib.id);
+  await store.updateDocument(lib.id, { annotations: [{ id: 'later' }] });
+  await fs.rm(path.join(lib.newDir, 'documents', `${lib.id}.json`));
+  lib.arm();
+  const res = await fetch(`${base}/api/documents/${lib.id}/backups/${backup.id}/restore`, { method: 'POST' });
+  assert.deepEqual((await res.json()).annotations.map((a: { id: string }) => a.id), ['a']);
+});
+
+test('damaged settings are kept once and the window is told which copy', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'marginalia-damaged-'));
+  t.after(async () => {
+    store.setStoreDirectory(root);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  t.mock.method(console, 'error', () => {});
+  store.setStoreDirectory(dir);
+  await fs.writeFile(path.join(dir, 'settings.json'), '{not json');
+  const get = async () => (await fetch(`${base}/api/settings`)).json();
+  const [first, second] = [await get(), await get()];
+  const copies = (await fs.readdir(dir)).filter((n) => n.startsWith('settings.json.bad-'));
+  assert.equal(copies.length, 1);
+  assert.equal(await fs.readFile(path.join(dir, copies[0]), 'utf-8'), '{not json');
+  assert.deepEqual([first.settings, first.keptCopy, second.keptCopy], [null, copies[0], copies[0]]);
+  store.setStoreDirectory(root);
+  assert.equal((await get()).keptCopy, undefined);
 });

@@ -45,6 +45,11 @@ export async function flushAllPending(): Promise<boolean> {
   return results.every(Boolean);
 }
 
+/** Drops what is pending: it belongs to a library that is no longer open. */
+export function cancelAllPending(): void {
+  entries.forEach((e) => e.saver.cancel());
+}
+
 function keepaliveSend({ url, body }: UnloadRequest): void {
   void fetch(url, {
     method: 'PUT',

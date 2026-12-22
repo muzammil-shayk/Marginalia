@@ -8,8 +8,6 @@ import {
   listDocuments,
   updateDocument,
   deleteDocument,
-  getListedDocument,
-  moveDocument,
   startDocumentSweeper,
   setStoreDirectory,
   getBackend,
@@ -291,7 +289,8 @@ app.post("/api/documents/from-html", async (req, res) => {
       ""
     );
 
-    const meta = await saveDocument({
+    const store = getBackend(); // one library for the record and its file
+    const meta = await store.saveDocument({
       title: documentTitle,
       text,
       format: "HTML",
@@ -301,9 +300,9 @@ app.post("/api/documents/from-html", async (req, res) => {
     // The original is required, not best-effort: the workspace renders the stored PDF by id, so
     // a document whose bytes failed to write would open to an empty viewer. Rather than leave
     // that behind, the half-made record is removed and the failure reported.
-    const attached = await attachOriginal(meta.id, pdfBuffer, `${baseName}.pdf`);
+    const attached = await store.attachOriginal(meta.id, pdfBuffer, `${baseName}.pdf`);
     if (!attached) {
-      await deleteDocument(meta.id).catch(() => undefined);
+      await store.deleteDocument(meta.id).catch(() => undefined);
       res.status(500).json({ error: "The converted document could not be saved to this device." });
       return;
     }
@@ -339,7 +338,7 @@ app.get("/api/documents/search", async (req, res) => {
   try {
     const metas = await listDocuments();
     const needle = query.toLowerCase();
-    const settings = (await getSettings()) ?? {};
+    const settings = (await getSettings().catch(() => null)) ?? {};
     const themes = Array.isArray(settings.activeThemes)
       ? (settings.activeThemes as Array<{ id: string; name: string; color: string }>)
       : [];
@@ -488,7 +487,9 @@ app.get("/api/documents/:id/original", async (req, res) => {
 
 /**
  * Renames a stored document (any document, pasted custom text included) with `title`, files it in a
- * folder with `folderId` (null: the loose shelf), or both. Everything is checked before anything changes.
+ * folder with `folderId` (null: the loose shelf), or both. The request's shape is checked before
+ * anything changes. Whether the document and the folder exist is only known while filing, so that comes
+ * first; if the disk then fails on the rename, the filing stays.
  */
 app.patch("/api/documents/:id", async (req, res) => {
   const { title: rawTitle, folderId } = req.body || {};
@@ -505,11 +506,12 @@ app.patch("/api/documents/:id", async (req, res) => {
     res.status(400).json({ error: "folderId must be a folder id or null." });
     return;
   }
+  const store = getBackend(); // one library for the whole request
   // The move first: it is the part that can still be refused, for a folder that is gone.
   const found =
-    (folderId === undefined || (await moveDocument(req.params.id, folderId))) &&
-    (title === undefined || (await updateDocument(req.params.id, { title })));
-  const meta = found ? await getListedDocument(req.params.id) : null;
+    (folderId === undefined || (await store.moveDocument(req.params.id, folderId))) &&
+    (title === undefined || (await store.updateDocument(req.params.id, { title })));
+  const meta = found ? await store.getListedDocument(req.params.id) : null;
   if (!meta) {
     res.status(404).json({ error: "Document not found." });
     return;
@@ -537,6 +539,8 @@ app.put("/api/documents/:id/annotations", async (req, res) => {
     res.status(400).json({ error: "An annotations array is required." });
     return;
   }
+  // One library for the whole request: the folder can change while the first read waits.
+  const store = getBackend();
   /**
    * A write that removes marks is worth saying out loud.
    *
@@ -544,7 +548,7 @@ app.put("/api/documents/:id/annotations", async (req, res) => {
    * indistinguishable at this layer. The store keeps the previous set (see `annotationsBackup`),
    * so this line is how anyone finds out it happened and when.
    */
-  const before = await getDocument(req.params.id);
+  const before = await store.getDocument(req.params.id);
   const had = before?.annotations.length ?? 0;
   if (annotations.length < had) {
     console.warn(
@@ -552,7 +556,7 @@ app.put("/api/documents/:id/annotations", async (req, res) => {
     );
   }
   // A colour reaches style strings when drawn: anything but a plain colour is dropped (see isSafeColor).
-  const meta = await updateDocument(req.params.id, { annotations: withSafeColors(annotations) });
+  const meta = await store.updateDocument(req.params.id, { annotations: withSafeColors(annotations) });
   if (!meta) {
     res.status(404).json({ error: "Document not found." });
     return;
@@ -574,7 +578,8 @@ app.put("/api/documents/:id/annotations", async (req, res) => {
  * one slot, one step back.
  */
 app.post("/api/documents/:id/annotations/restore", async (req, res) => {
-  const doc = await getDocument(req.params.id);
+  const store = getBackend(); // one library for the read and the write
+  const doc = await store.getDocument(req.params.id);
   if (!doc) {
     res.status(404).json({ error: "Document not found." });
     return;
@@ -584,7 +589,7 @@ app.post("/api/documents/:id/annotations/restore", async (req, res) => {
     return;
   }
   const restoring = doc.annotationsBackup.annotations.length;
-  const meta = await updateDocument(req.params.id, { restoreAnnotationsBackup: true });
+  const meta = await store.updateDocument(req.params.id, { restoreAnnotationsBackup: true });
   console.log(`[Marginalia] restored ${restoring} annotations on ${req.params.id}`);
   res.json({ restored: restoring, meta });
 });
@@ -776,7 +781,9 @@ app.get("/api/storage", (_req, res) => {
  */
 app.get("/api/settings", async (_req, res) => {
   // No gemini* fields: the key stays server-side (see /api/gemini-config).
-  res.json({ settings: publicSettings(await getSettings()) });
+  const store = getBackend();
+  const settings = publicSettings(await store.getSettings());
+  res.json({ settings, ...(store.keptSettingsCopy && { keptCopy: store.keptSettingsCopy }) });
 });
 
 app.put("/api/settings", async (req, res) => {

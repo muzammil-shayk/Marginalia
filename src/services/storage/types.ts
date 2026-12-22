@@ -246,7 +246,7 @@ export interface DocumentBackend {
   renameFolder(id: string, name: unknown): Promise<DocumentFolder>;
   /** Its documents go back to the loose shelf; no document is touched. */
   deleteFolder(id: string): Promise<void>;
-  /** Undoes `deleteFolder`: same id, name and place, with every document not filed elsewhere since. */
+  /** Undoes `deleteFolder` (for at least a day after it): same id, name and place, with every document not filed elsewhere since. */
   restoreFolder(id: string): Promise<DocumentFolder>;
   /** Files a document in a folder, or on the loose shelf (null). False when the document is gone. */
   moveDocument(id: string, folderId: string | null): Promise<boolean>;
@@ -279,6 +279,8 @@ export interface DocumentBackend {
    * lives in the OS per-user application-data directory and survives both.
    */
   getSettings(): Promise<Record<string, unknown> | null>;
+  /** Set once a damaged settings.json was moved aside: the name of the file that holds it. */
+  readonly keptSettingsCopy: string | null;
   /** Merges `patch` into the stored settings, under the same lock as `saveClientSettings`. */
   saveSettings(patch: Record<string, unknown>): Promise<void>;
   /** Merges the client's settings into the stored ones; `gemini*` fields are never changed here. */
@@ -384,10 +386,19 @@ export function progressPercent(progress: ReadingProgress | null): number | null
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** A folder name as typed, tidied to one line. Refused rather than cut when it is too long. */
+/** Control characters (whitespace ones become a space below), marks that change text direction, and break hints nobody sees. */
+const UNWANTED_IN_NAME = /(?!\s)\p{Cc}|[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+/** Something to see: not only spaces, format characters, combining marks or blank letters (Hangul fillers, empty braille). */
+const VISIBLE = /[^\p{Z}\p{Cc}\p{Cf}\p{Cs}\p{M}\u115f\u1160\u2800\u3164\uffa0]/u;
+
+/**
+ * A folder name as typed, tidied to one line and composed (NFC), so names that look the same are the
+ * same. Refused rather than cut when it is too long, or when there is nothing to see in it. The
+ * joiner U+200D stays: emoji are built with it.
+ */
 export function cleanFolderName(input: unknown): string {
-  const name = typeof input === 'string' ? input.replace(/\s+/g, ' ').trim() : '';
-  if (!name) throw new FolderError(400, 'Give the folder a name.');
+  const name = typeof input === 'string' ? input.replace(UNWANTED_IN_NAME, '').normalize('NFC').replace(/\s+/g, ' ').trim() : '';
+  if (!VISIBLE.test(name)) throw new FolderError(400, 'Give the folder a name.');
   if (name.length > 60) throw new FolderError(400, 'A folder name can have up to 60 characters.');
   return name;
 }

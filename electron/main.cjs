@@ -19,7 +19,7 @@ const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
-const { tryMigrateLibrary } = require('./storage.cjs');
+const { tryMigrateLibrary, TRASH } = require('./storage.cjs');
 const { RENDER_PARTITION, guardRenderWindow } = require('./renderGuard.cjs');
 const { writeRenderTemp } = require('./renderTemp.cjs');
 const { isSafeExternalUrl, isAppNavigation } = require('./linkPolicy.cjs');
@@ -150,8 +150,9 @@ function updateConfig(patch) {
 }
 
 /**
- * Saves the library location. On failure tells the user (the library is already in place for
- * this session, but the next launch would open the old folder) and returns an error code.
+ * Saves the location of a library started empty (a moved one: `switchStoreDir`). On failure tells the
+ * user (it is open for this session, but the next launch would open the old folder) and returns an
+ * error code.
  */
 async function persistStoreDir(dir) {
   if (updateConfig({ storeDir: dir })) return null;
@@ -363,12 +364,47 @@ ipcMain.handle('marginalia:reveal-storage-dir', async () => {
 
 // Moving the library: see migrateLibrary in storage.cjs.
 
+/**
+ * Remembers `dir` as the library folder, then opens it. In that order, and throwing when it cannot be
+ * saved: a move must not end in a folder the next launch would not open.
+ */
+function switchStoreDir(dir) {
+  if (!updateConfig({ storeDir: dir === DEFAULT_STORE_DIR ? undefined : dir })) {
+    throw new Error('Marginalia could not remember the new folder. Check that it can write to its settings folder, then try again.');
+  }
+  storeDir = dir;
+  serverModule?.setStoreDirectory(dir);
+}
+
+/** Moves the library and re-points the running store. Returns the files moved, or the IPC error shape. */
+async function moveLibrary(dir) {
+  const migration = await tryMigrateLibrary(storeDir, dir, () => switchStoreDir(dir), (folder) => shell.trashItem(folder));
+  if (!migration.ok) return reportMigrationFailure(migration.message);
+  if (migration.notes.length) {
+    const message = migration.opened ? 'Marginalia opened the library that was already in that folder.' : 'Your library was moved.';
+    await dialog.showMessageBox(mainWindow, { type: 'info', message, detail: migration.notes.join('\n\n') });
+  }
+  return { changed: true, path: storeDir, moved: migration.moved };
+}
+
+/** One change of folder at a time: a second one would copy a library that is on its way out. */
+let isChangingFolder = false;
+const oneAtATime = (change) => async () => {
+  if (isChangingFolder) return { changed: false, error: 'move-running' };
+  isChangingFolder = true;
+  try {
+    return await change();
+  } finally {
+    isChangingFolder = false;
+  }
+};
+
 /** Tells the user a library move failed (nothing was switched) and returns the IPC error shape. */
 async function reportMigrationFailure(message) {
   await dialog.showMessageBox(mainWindow, {
     type: 'error',
     message: 'Your documents could not be moved.',
-    detail: `${message}\n\nNothing was changed: Marginalia is still using the previous folder.`
+    detail: `${message}\n\nMarginalia is still using the previous folder, and nothing in it was changed.`
   });
   return { changed: false, error: 'migration-failed' };
 }
@@ -377,7 +413,7 @@ async function reportMigrationFailure(message) {
  * Asks the user for a new library folder, optionally moves the existing documents into it, and
  * re-points the running store — no restart needed.
  */
-ipcMain.handle('marginalia:choose-storage-dir', async () => {
+ipcMain.handle('marginalia:choose-storage-dir', oneAtATime(async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Choose where Marginalia stores your documents',
     defaultPath: storeDir,
@@ -403,7 +439,6 @@ ipcMain.handle('marginalia:choose-storage-dir', async () => {
     return { changed: false, error: 'not-writable' };
   }
 
-  let movedCount = 0;
   const hasExisting = fs.existsSync(path.join(storeDir, 'documents'));
   if (hasExisting) {
     const { response } = await dialog.showMessageBox(mainWindow, {
@@ -413,37 +448,29 @@ ipcMain.handle('marginalia:choose-storage-dir', async () => {
       cancelId: 2,
       message: 'Move your existing documents to the new folder?',
       detail:
-        'Moving copies every document, original file and annotation across, then removes them ' +
-        'from the old folder. Starting empty leaves the old folder untouched — those documents ' +
+        'Moving copies every document, original file and annotation across, then puts the old ' +
+        `copies in ${TRASH}. ` +
+        'Starting empty leaves the old folder untouched — those documents ' +
         'will simply no longer appear in Marginalia.'
     });
     if (response === 2) return { changed: false };
-    if (response === 0) {
-      const migration = await tryMigrateLibrary(storeDir, chosen);
-      if (!migration.ok) return reportMigrationFailure(migration.message);
-      movedCount = migration.moved;
-    }
+    if (response === 0) return moveLibrary(chosen);
   }
 
   storeDir = chosen;
   serverModule?.setStoreDirectory(storeDir);
   const saveError = await persistStoreDir(storeDir);
 
-  return { changed: true, path: storeDir, moved: movedCount, ...(saveError && { error: saveError }) };
-});
+  return { changed: true, path: storeDir, moved: 0, ...(saveError && { error: saveError }) };
+}));
 
 /** Puts the library back in the default per-user location. */
-ipcMain.handle('marginalia:reset-storage-dir', async () => {
+ipcMain.handle('marginalia:reset-storage-dir', oneAtATime(async () => {
   if (storeDir === DEFAULT_STORE_DIR) return { changed: false, path: storeDir };
   // A failed copy must not switch folders: the library would open empty and the reader's
   // documents would sit unseen in the old folder. Stay put and say why, like the choose action.
-  const migration = await tryMigrateLibrary(storeDir, DEFAULT_STORE_DIR);
-  if (!migration.ok) return reportMigrationFailure(migration.message);
-  storeDir = DEFAULT_STORE_DIR;
-  serverModule?.setStoreDirectory(storeDir);
-  const saveError = await persistStoreDir(undefined);
-  return { changed: true, path: storeDir, ...(saveError && { error: saveError }) };
-});
+  return moveLibrary(DEFAULT_STORE_DIR);
+}));
 
 // ── Mark backups: checkpoint documents whose changes the 10-minute window skipped ──
 function checkpointMarkBackups() {
