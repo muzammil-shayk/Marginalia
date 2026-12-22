@@ -48,6 +48,19 @@ const Item: React.FC<
   );
 };
 
+/** Shama's credit. `hidden` keeps its height, so nothing above it moves. */
+export const SideCredit: React.FC<{ hidden?: boolean }> = ({ hidden }) => (
+  <div className="side-credit" aria-hidden={hidden || undefined}>
+    <b>Marginalia • Annotator</b>
+    <p>For close readers,</p>
+    <p>
+      Built with care by
+      <br />
+      Shama Iqbal Hussain.
+    </p>
+  </div>
+);
+
 export const DesktopNav: React.FC<DesktopNavProps> = ({
   currentScreen,
   currentFolderId,
@@ -75,10 +88,16 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
           {/* The wordmark does not fit the rail, so the app icon stands in for it. */}
           <img src={rail ? '/favicon.png' : logo} alt="" />
         </button>
+        <p className={rail ? 'sr-only' : undefined}>Personal Atelier for Margins</p>
       </div>
 
       <nav className="side-nav" aria-label="Main">
+        <Item {...link(NAV.upload)} className="nav-item nav-add" />
+        <Item icon={Search} label="Search" rail={rail} onClick={onOpenSearch} />
+
+        <hr />
         <Item {...link(NAV.home)} count={status === 'ready' ? docs.length : undefined} {...bookDrop((id) => void library.moveBook(id, null))} />
+        <Item {...link(NAV.tracker)} />
 
         <div className="side-folders" data-empty={folders.length === 0 || undefined}>
           <div className="side-folders-head">
@@ -114,13 +133,10 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
               ))}
             </ul>
           ) : (
-            <div className="h-3 shrink-0" />
+            !rail && !foldersFailed && status === 'ready' && <p className="side-note">Drag books into a folder to keep them together.</p>
           )}
         </div>
 
-        <Item {...link(NAV.tracker)} />
-        <Item icon={Search} label="Search" rail={rail} onClick={onOpenSearch} />
-        <Item {...link(NAV.upload)} />
         <div className="flex-1 min-h-3" />
         <Item {...link(NAV.settings)} />
         <Item {...link(NAV.help)} />
@@ -142,15 +158,7 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
           </button>
         </HoverTooltip>
       </div>
-      <div className="side-credit" aria-hidden={rail || undefined}>
-        <b>Marginalia • Annotator</b>
-        <p>For close readers,</p>
-        <p>
-          Built with care by
-          <br />
-          Shama Iqbal Hussain.
-        </p>
-      </div>
+      <SideCredit hidden={rail} />
     </aside>
   );
 };

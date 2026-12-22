@@ -1,13 +1,13 @@
 /* Help: the live demos and the shortcut list. A stage is a fixed frame; only what the feature changes moves.
    Every class here starts with hc-, and colours come from the app's tokens (index.css). */
 .hc {
-  --page: #f8f4ea;
-  --page-ink: #2b2620;
-  --page-line: rgb(60 44 20 / 0.16);
-  --desk: #e9e3d6;
+  --page: #ffffff;
+  --page-ink: #232323;
+  --page-line: rgb(0 0 0 / 0.14);
+  --desk: #e8e8e7;
   --hl: 34%;
-  --gutter: rgb(60 44 20 / 0.17);
-  --cast: rgb(60 45 20 / 0.32);
+  --gutter: rgb(0 0 0 / 0.15);
+  --cast: rgb(0 0 0 / 0.28);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   display: grid;
   grid-template-columns: 180px minmax(0, 860px);
@@ -17,17 +17,17 @@
   color: var(--text);
 }
 .dark .hc {
-  --page: #1f1d1a;
-  --page-ink: #e2dbcd;
-  --page-line: rgb(255 244 222 / 0.09);
-  --desk: #0b0b0a;
+  --page: #181818;
+  --page-ink: #dededd;
+  --page-line: rgb(255 255 255 / 0.1);
+  --desk: #000000;
   --hl: 46%;
   --gutter: rgb(0 0 0 / 0.42);
   --cast: rgb(0 0 0 / 0.7);
 }
 /* A PDF's page is light paper in both themes, as in the app. */
 .hc .hc-pdf {
-  --page: #fbf8f1;
+  --page: #ffffff;
   --page-ink: #2b2620;
   --page-line: rgb(60 44 20 / 0.16);
   --hl: 34%;
@@ -154,8 +154,8 @@
 /* All eight lines of the poem stay on the stage. */
 .hc-poem .hc-sheet { font-size: clamp(19px, 3.3cqi, 24px); }
 .hc-sheet small { display: block; margin-bottom: 14px; font: italic 400 14px/1.4 var(--font-serif); color: var(--muted); }
-.hc-tip { position: absolute; z-index: 5; width: max-content; max-width: 210px; padding: 6px 9px; border-radius: 7px; background: #262420; color: #f3efe7; font-size: 12.5px; line-height: 1.4; opacity: 0; transition: opacity 0.18s var(--ease-out); --tab-mix: 100%; }
-.dark .hc-tip { background: #f3efe7; color: #181715; --tab-mix: 81%; }
+.hc-tip { position: absolute; z-index: 5; width: max-content; max-width: 210px; padding: 6px 9px; border-radius: 7px; background: #242424; color: #f4f4f3; font-size: 12.5px; line-height: 1.4; opacity: 0; transition: opacity 0.18s var(--ease-out); --tab-mix: 100%; }
+.dark .hc-tip { background: #f4f4f3; color: #181818; --tab-mix: 81%; }
 .hc-tip[data-on] { opacity: 1; }
 .hc-tip b { display: flex; align-items: center; gap: 7px; font-weight: 600; }
 .hc-tip span, .hc-tip em { display: block; }
@@ -554,7 +554,7 @@
 .hc-strip[data-lit] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--c), var(--page-ink) 12%), 0 10px 22px -14px var(--cast); }
 .dark .hc-strip[data-lit] { box-shadow: 0 0 0 2px color-mix(in oklab, var(--c), #fff 30%); }
 .hc-strip small { position: absolute; left: 11px; top: 12px; font: 600 12px/20px var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
-.hc-book-page { position: absolute; right: 18px; top: 18px; bottom: 0; width: calc(58% - 26px); padding: 26px clamp(20px, 4.4cqi, 38px) 0; background: #fffefb; color: #23201b; box-shadow: 0 0 0 1px var(--page-line), 0 16px 34px -14px var(--cast); font: 400 clamp(13.5px, 2.1cqi, 16px)/1.6 var(--font-serif); }
+.hc-book-page { position: absolute; right: 18px; top: 18px; bottom: 0; width: calc(58% - 26px); padding: 26px clamp(20px, 4.4cqi, 38px) 0; background: #ffffff; color: #23201b; box-shadow: 0 0 0 1px var(--page-line), 0 16px 34px -14px var(--cast); font: 400 clamp(13.5px, 2.1cqi, 16px)/1.6 var(--font-serif); }
 .hc-book-page [data-set] { clip-path: inset(0 0 var(--wipe, 0%) 0); }
 .hc-book-page h4 { font: 600 clamp(18px, 3cqi, 23px)/1.3 var(--font-serif); }
 .hc-book-page h4 span { display: block; margin-top: 2px; font: italic 400 14px/1.5 var(--font-serif); color: #625b4d; }

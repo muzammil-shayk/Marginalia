@@ -4,11 +4,12 @@
  */
 
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Folder } from '../icons';
+import { ChevronLeft, ChevronRight, Folder, Pencil, Trash2 } from '../icons';
 import type { AnnotationFocus } from '../../types';
 import type { Annotation } from '../pdf/annotationModel';
 import { type StoredDocumentMeta } from '../../utils/documentStorage';
 import { plural } from '../../utils/plural';
+import { HoverTooltip } from '../HoverTooltip';
 import { InlineName } from '../ui/InlineName';
 import { DeskList, type BookTabs } from './DeskTabs';
 import { formatBytes, progressLabel } from './shelfLook';
@@ -47,7 +48,7 @@ export const DeskCard: React.FC<{
     .join(' · ');
 
   return (
-    <div onKeyDown={(e) => e.key === 'Escape' && p.onShelve()}>
+    <div className="desk-note" onKeyDown={(e) => e.key === 'Escape' && p.onShelve()}>
       <div className="desk-title title-hand">
         {renaming ? (
           <InlineName value={doc.title} label="New title" maxLength={300} onSave={p.onRename} onDone={() => setRenaming(false)} />
@@ -76,12 +77,16 @@ export const DeskCard: React.FC<{
           <Folder />
           <span>{p.folderName ?? 'Add to folder'}</span>
         </button>
-        <button type="button" className="btn plain" onClick={() => setRenaming(true)}>
-          Rename
-        </button>
-        <button type="button" className="btn plain" onClick={p.onDelete}>
-          Delete
-        </button>
+        <HoverTooltip label="Rename">
+          <button type="button" className="icon-btn" aria-label="Rename" onClick={() => setRenaming(true)}>
+            <Pencil />
+          </button>
+        </HoverTooltip>
+        <HoverTooltip label="Delete">
+          <button type="button" className="icon-btn" aria-label="Delete" onClick={p.onDelete}>
+            <Trash2 />
+          </button>
+        </HoverTooltip>
       </div>
 
       <DeskList tabs={p.tabs} onOpen={p.onOpenMark} onOpenFocused={p.onOpenFocused} />

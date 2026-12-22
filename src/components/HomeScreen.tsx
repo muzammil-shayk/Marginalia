@@ -1,20 +1,21 @@
 /**
- * My Collections, and one folder of it: the same bar (search, format, sort, shelf or list) over the
- * same books. My Collections adds the book to continue; a folder adds what can be done to it.
+ * My Collections, and one folder of it: the bookcase, with the open page "Where you stopped" and the
+ * margins tracker under it. The case carries the filter, format, sort and the switch to a list; a folder
+ * adds what can be done to it.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Books, ChevronDown, List, Plus, Search } from './icons';
+import { ArrowLeft, Books, ChevronDown, Filter, List, Plus } from './icons';
 import { AnnotationFocus, ReaderJump, Screen, TransitionType, UserSettings } from '../types';
 import type { Library } from '../hooks/useLibrary';
 import type { DocumentFolder, StoredDocumentMeta } from '../utils/documentStorage';
-import { continueDocument, filterDocuments, shelfGroups, type LibraryFormat, type LibrarySort } from '../utils/library';
+import { continueDocument, filterDocuments, marksUnder, shelfGroups, TERM, type LibraryFormat, type LibrarySort } from '../utils/library';
 import { plural } from '../utils/plural';
 import { Bookshelf } from './Bookshelf';
-import { HoverTooltip } from './HoverTooltip';
 import { HomeTutorials } from './help/HomeTutorials';
-import { ContinueReading } from './home/ContinueReading';
 import { LibraryTable } from './home/LibraryTable';
+import { MarginsTracker } from './home/MarginsTracker';
+import { WhereYouStopped } from './home/WhereYouStopped';
 import { isTypingTarget } from './pdf/workspaceKeys';
 import { InlineName } from './ui/InlineName';
 
@@ -32,17 +33,23 @@ interface HomeScreenProps {
   onOpenDocument: (doc: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump) => void;
   /** Goes back to where the reader stopped; without a book, to the open text that was never saved. */
   onResume: (doc: StoredDocumentMeta | null) => void;
+  /** Opens the motif tracer (across every document). */
+  onOpenMotifTracer: () => void;
 }
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, settings, activeDocument, onNavigate, onOpenFolder, onCloseFolder, onOpenDocument, onResume }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, settings, activeDocument, onNavigate, onOpenFolder, onCloseFolder, onOpenDocument, onResume, onOpenMotifTracer }) => {
   const { status, docs, folders, foldersFailed, view, setView, sort, setSort } = library;
   const [query, setQuery] = useState('');
   const [format, setFormat] = useState<LibraryFormat>('all');
+  /** The theme whose books stand forward: chosen in the tracker, or only pointed at there. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [pointedTheme, setPointedTheme] = useState<string | null>(null);
+  const chosen = picked === TERM || settings.activeThemes.some((t) => t.id === picked) ? picked : null;
   /** The folder's name is a field. */
   const [renaming, setRenaming] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // "/" goes to the search box from anywhere on the page.
+  // "/" goes to the filter from anywhere on the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
@@ -65,85 +72,106 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
   const visible = useMemo(() => filterDocuments(here, { query, format, sort }), [here, query, format, sort]);
   const groups = useMemo(() => (folder ? [{ folder: null, docs: visible }] : shelfGroups(visible, folders)), [visible, folder, folders]);
 
-  // Text that was never saved has no book of its own to continue.
-  const unsaved = !activeDocument.docId && Boolean(activeDocument.text.trim());
-  const last = unsaved ? null : continueDocument(docs, activeDocument.docId || settings.lastOpenedId);
+  // Text that was never saved has no book of its own to continue; it belongs to no folder either.
+  const unsaved = !folder && !activeDocument.docId && Boolean(activeDocument.text.trim());
+  const last = unsaved ? null : continueDocument(here, activeDocument.docId || settings.lastOpenedId);
 
-  const resumable = !folder && status === 'ready' && (unsaved || Boolean(last));
+  const ready = status === 'ready';
+  const empty = ready && docs.length === 0;
+  const bareFolder = ready && !empty && here.length === 0;
+  const noMatch = ready && here.length > 0 && visible.length === 0;
+  const asList = view === 'list' && ready && here.length > 0;
+  const place = folder ? 'Filter this folder by title' : 'Filter by title';
 
-  const empty = status === 'ready' && docs.length === 0;
-  const place = folder ? 'Search this folder' : 'Search my readings';
+  const clearFilters = (
+    <button
+      type="button"
+      className="btn"
+      onClick={() => {
+        setQuery('');
+        setFormat('all');
+        searchRef.current?.focus();
+      }}
+    >
+      Show every book
+    </button>
+  );
+
+  /** Why there are no books on the shelf, and the way on. */
+  const blank =
+    status === 'loading' ? (
+      <p className="shelf-wait" role="status">
+        Getting your books…
+      </p>
+    ) : status === 'error' ? (
+      <div role="alert">
+        <h2 className="title-hand">Your library could not be read</h2>
+        <p>Your documents are still on this computer.</p>
+        <button type="button" className="btn primary" onClick={() => void library.refresh()}>
+          Try again
+        </button>
+      </div>
+    ) : empty ? (
+      <>
+        <h2 className="title-hand">Your shelf is empty</h2>
+        <p>Add a PDF, EPUB, DOCX or text file. It stays on this computer.</p>
+        <button type="button" className="btn primary" onClick={() => onNavigate('upload', 'push')}>
+          <Plus />
+          Add Document
+        </button>
+        <button type="button" className="btn" onClick={() => onNavigate('help', 'push')}>
+          See how it works
+        </button>
+      </>
+    ) : bareFolder ? (
+      <>
+        <h2 className="title-hand">No books in this folder yet</h2>
+        <p>Add several at once here, or drag them onto its name in the sidebar.</p>
+        <button type="button" className="btn primary" onClick={() => library.setOverlay({ kind: 'folderBooks', folderId: folder!.id })}>
+          Add books
+        </button>
+      </>
+    ) : noMatch ? (
+      <>
+        <h2 className="title-hand" role="status">
+          No books match
+        </h2>
+        <p>Nothing on this shelf has that title and format.</p>
+        {clearFilters}
+      </>
+    ) : null;
+
+  const tracker = (
+    <MarginsTracker
+      docs={here}
+      inFolder={Boolean(folder)}
+      settings={settings}
+      chosen={chosen}
+      onChoose={setPicked}
+      onPoint={setPointedTheme}
+      onTrace={onOpenMotifTracer}
+      onOpenTracker={() => onNavigate('tracker', 'push')}
+    />
+  );
+  const stopped = (short?: boolean) => (
+    <WhereYouStopped
+      doc={last}
+      title={last?.title ?? (unsaved ? activeDocument.title || 'Untitled Document' : null)}
+      short={short}
+      onResume={() => onResume(last)}
+    />
+  );
+  // In the list there is no stepping forward: a chosen theme's books come first.
+  const rows = chosen ? [...visible.filter((d) => marksUnder(d, chosen)), ...visible.filter((d) => !marksUnder(d, chosen))] : visible;
 
   return (
-    <main ref={mainRef} className={`screen ${folder ? '' : 'is-home'}`} tabIndex={-1} onFocus={() => (touched.current = true)}>
-      {folder && (
-        <button type="button" className="crumb" onClick={onCloseFolder}>
-          <ArrowLeft />
-          My Collections
-        </button>
-      )}
-      <header className={`app-drag home-top ${folder || resumable ? '' : 'mb-5'}`}>
-        {folder ? (
-          <FolderTitle folder={folder} library={library} renaming={renaming} onDone={() => setRenaming(false)} />
-        ) : (
-          <div className="home-title">
-            <h1 className="title-hand">My Collections</h1>
-            <p>Personal Atelier for Margins</p>
-          </div>
-        )}
-        {!empty && status !== 'error' && (
-          <div className={`home-bar ${status === 'loading' ? 'invisible' : ''}`}>
-            <div className="search-field">
-              <Search />
-              <input
-                ref={searchRef}
-                id="library-search"
-                className="field"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Escape') return;
-                  if (query) setQuery('');
-                  else e.currentTarget.blur();
-                }}
-                placeholder={place}
-                aria-label={place}
-                aria-keyshortcuts="/"
-                autoComplete="off"
-              />
-              {!query && <kbd aria-hidden="true">/</kbd>}
-            </div>
-            <span className="pick">
-              <select value={format} onChange={(e) => setFormat(e.target.value as LibraryFormat)} aria-label="Format">
-                <option value="all">All formats</option>
-                <option value="pdf">PDF</option>
-                <option value="epub">EPUB</option>
-                <option value="docx">DOCX</option>
-                <option value="txt">TXT</option>
-              </select>
-              <ChevronDown />
-            </span>
-            <span className="pick">
-              <select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)} aria-label="Sort by">
-                <option value="recent">Recent</option>
-                <option value="title">Title</option>
-                <option value="marks">Most marks</option>
-                <option value="words">Longest</option>
-              </select>
-              <ChevronDown />
-            </span>
-            <ViewSwitch view={view} onChange={setView} />
-            <button type="button" className="btn primary" onClick={() => onNavigate('upload', 'push')}>
-              <Plus />
-              Add Document
-            </button>
-          </div>
-        )}
-      </header>
-
+    <main ref={mainRef} className={`screen ${folder ? 'is-folder' : 'is-home'}`} tabIndex={-1} onFocus={() => (touched.current = true)}>
       {folder && (
         <div className="folder-line">
-          <span>{plural(here.length, 'book')}</span>
+          <button type="button" className="crumb" onClick={onCloseFolder}>
+            <ArrowLeft />
+            My Collections
+          </button>
           <button type="button" className="btn plain small" onClick={() => library.setOverlay({ kind: 'folderBooks', folderId: folder.id })}>
             <Plus />
             Add books
@@ -165,11 +193,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
         </div>
       )}
 
-      {resumable && (
-        <ContinueReading doc={last} title={last?.title ?? (activeDocument.title || 'Untitled Document')} onResume={() => onResume(last)} />
-      )}
-
-      {!folder && foldersFailed && status === 'ready' && !empty && (
+      {!folder && foldersFailed && ready && !empty && (
         <p className="notice" role="status">
           Your folders could not be read, so every book stands on the open shelf for now.
           <button type="button" className="btn small" onClick={() => void library.refresh()}>
@@ -178,79 +202,94 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
         </p>
       )}
 
-      {status === 'loading' ? (
-        <BareShelf>
-          <p className="shelf-wait" role="status">
-            Getting your books…
-          </p>
-        </BareShelf>
-      ) : status === 'error' ? (
-        <div className="none" role="alert">
-          <p>Your library could not be read. Your documents are still on this computer.</p>
-          <button type="button" className="btn" onClick={() => void library.refresh()}>
-            Try again
-          </button>
-        </div>
-      ) : empty ? (
-        <BareShelf>
-          <h2 className="title-hand">Your shelf is empty</h2>
-          <p>Add a PDF, EPUB, DOCX or text file. It stays on this computer.</p>
-          <div className="flex gap-2">
-            <button type="button" className="btn primary" onClick={() => onNavigate('upload', 'push')}>
-              <Plus />
-              Add Document
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate('help', 'push')}>
-              See how it works
-            </button>
+      <Bookshelf
+        title={
+          <div className="case-title">
+            {folder ? <FolderTitle folder={folder} library={library} renaming={renaming} onDone={() => setRenaming(false)} /> : <h1 className="title-hand">My Readings</h1>}
+            {ready && here.length > 0 && <span data-all={visible.length === here.length || undefined}>{plural(visible.length, 'book')}</span>}
           </div>
-        </BareShelf>
-      ) : here.length === 0 ? (
-        <div className="none">
-          <p>No books in this folder yet. Add several at once here, or drag them onto its name in the sidebar.</p>
-          <button type="button" className="btn" onClick={() => library.setOverlay({ kind: 'folderBooks', folderId: folder!.id })}>
-            Add books
-          </button>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="none">
-          <p role="status">No books match your search and filters.</p>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setQuery('');
-              setFormat('all');
-              searchRef.current?.focus();
-            }}
-          >
-            Clear search and filters
-          </button>
-        </div>
-      ) : view === 'shelf' ? (
-        <Bookshelf
-          title={folder ? undefined : 'My Readings'}
-          groups={groups}
-          byMonth={!folder && sort === 'recent'}
-          settings={settings}
-          library={library}
-          onOpen={onOpenDocument}
-          onOpenFolder={folder ? undefined : onOpenFolder}
-        />
-      ) : (
-        <>
-          {!folder && (
-            <div className="sec-head">
-              <h2 className="title-hand sec-title">My Readings</h2>
-              <span className="sec-count">{visible.length.toLocaleString()}</span>
+        }
+        tools={
+          here.length > 0 && (
+            <>
+              <label className="case-filter">
+                <Filter />
+                <input
+                  ref={searchRef}
+                  id="library-search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Escape') return;
+                    if (query) setQuery('');
+                    else e.currentTarget.blur();
+                  }}
+                  placeholder="Filter"
+                  title={`${place} ( / )`}
+                  aria-label={place}
+                  aria-keyshortcuts="/"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <span className="case-pick">
+                <select value={format} onChange={(e) => setFormat(e.target.value as LibraryFormat)} aria-label="Format">
+                  <option value="all">All formats</option>
+                  <option value="pdf">PDF</option>
+                  <option value="epub">EPUB</option>
+                  <option value="docx">DOCX</option>
+                  <option value="txt">TXT</option>
+                </select>
+                <ChevronDown />
+              </span>
+              <span className="case-pick">
+                <select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)} aria-label="Sort by">
+                  <option value="recent">Recent</option>
+                  <option value="title">Title</option>
+                  <option value="marks">Most marks</option>
+                  <option value="words">Longest</option>
+                </select>
+                <ChevronDown />
+              </span>
+              <ViewSwitch view={view} onChange={setView} />
+            </>
+          )
+        }
+        groups={groups}
+        byMonth={!folder && sort === 'recent'}
+        settings={settings}
+        library={library}
+        onOpen={onOpenDocument}
+        onOpenFolder={folder ? undefined : onOpenFolder}
+        theme={pointedTheme ?? chosen}
+        chosen={!pointedTheme && chosen !== null}
+        blank={blank}
+        stopped={ready ? here.length > 0 && stopped() : status === 'loading' && <></>}
+        tracker={ready && tracker}
+        list={
+          asList && (
+            <div className="below is-list">
+              <div className="list-sheet">
+                {noMatch ? (
+                  <div className="none">
+                    <p role="status">No books match that title and format.</p>
+                    {clearFilters}
+                  </div>
+                ) : (
+                  <LibraryTable docs={rows} settings={settings} library={library} onOpen={onOpenDocument} onOpenFolder={folder ? undefined : onOpenFolder} />
+                )}
+              </div>
+              <div className="list-side">
+                {tracker}
+                {stopped(true)}
+              </div>
             </div>
-          )}
-          <LibraryTable docs={visible} settings={settings} library={library} onOpen={onOpenDocument} onOpenFolder={folder ? undefined : onOpenFolder} />
-        </>
-      )}
+          )
+        }
+      />
 
       {/* Out of the way of a search. Hidden, not removed, so a demo already watched does not start over. */}
-      {!folder && status === 'ready' && (
+      {!folder && ready && (
         <div hidden={query.trim() !== '' || format !== 'all'}>
           <HomeTutorials onSeeAll={() => onNavigate('help', 'push')} />
         </div>
@@ -261,37 +300,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
 
 const FolderTitle: React.FC<{ folder: DocumentFolder; library: Library; renaming: boolean; onDone: () => void }> = ({ folder, library, renaming, onDone }) => {
   const [error, setError] = useState<string | null>(null);
+  if (!renaming)
+    return (
+      <h1 className="title-hand" title={folder.name}>
+        {folder.name}
+      </h1>
+    );
   return (
-    <div className="home-title">
-      {renaming ? (
-        <InlineName
-          className="folder-title-input"
-          value={folder.name}
-          label="Folder name"
-          maxLength={60}
-          describedBy={error ? 'folder-name-error' : undefined}
-          onChange={() => setError(null)}
-          onSave={async (name) => {
-            const problem = await library.renameFolder(folder.id, name);
-            setError(problem);
-            return !problem;
-          }}
-          onDone={() => {
-            setError(null);
-            onDone();
-          }}
-        />
-      ) : (
-        <h1 className="title-hand folder-title" title={folder.name}>
-          {folder.name}
-        </h1>
-      )}
+    <>
+      <InlineName
+        value={folder.name}
+        label="Folder name"
+        maxLength={60}
+        describedBy={error ? 'folder-name-error' : undefined}
+        onChange={() => setError(null)}
+        onSave={async (name) => {
+          const problem = await library.renameFolder(folder.id, name);
+          setError(problem);
+          return !problem;
+        }}
+        onDone={() => {
+          setError(null);
+          onDone();
+        }}
+      />
       {error && (
-        <p id="folder-name-error" role="alert" className="field-error">
+        <p id="folder-name-error" role="alert">
           {error}
         </p>
       )}
-    </div>
+    </>
   );
 };
 
@@ -302,7 +340,7 @@ const VIEWS = [
 
 const ViewSwitch: React.FC<{ view: Library['view']; onChange: Library['setView'] }> = ({ view, onChange }) => (
   <span
-    className="seg"
+    className="case-view"
     role="radiogroup"
     aria-label="View"
     onKeyDown={(e) => {
@@ -328,17 +366,4 @@ const ViewSwitch: React.FC<{ view: Library['view']; onChange: Library['setView']
       </button>
     ))}
   </span>
-);
-
-/** The shelf with nothing on it, and a word on why. */
-const BareShelf: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="shelf-stage">
-    <div className="shelf-bare">
-      <div>{children}</div>
-      <div aria-hidden="true" className="shelf-plank">
-        <span className="shelf-bracket left-[6%]" />
-        <span className="shelf-bracket right-[6%] -scale-x-100" />
-      </div>
-    </div>
-  </div>
 );

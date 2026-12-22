@@ -47,6 +47,11 @@ export function shelfGroups(docs: StoredDocumentMeta[], folders: DocumentFolder[
   return [...groups, { folder: null, docs: loose }].filter((g) => g.docs.length > 0);
 }
 
+/** Terminology is a flag on a mark rather than a theme; this stands for it among the theme ids. */
+export const TERM = 'term';
+/** A book's marks under a theme, or under terminology. */
+export const marksUnder = (d: StoredDocumentMeta, themeId: string): number => (themeId === TERM ? d.terminologyCount : d.themeCounts?.[themeId]) || 0;
+
 /** How many books each folder holds, by folder id. */
 export function folderCounts(docs: StoredDocumentMeta[]): Map<string, number> {
   const counts = new Map<string, number>();

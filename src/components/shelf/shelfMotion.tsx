@@ -1,197 +1,115 @@
 /**
- * The bookshelf's motion: a book's flight between the shelf and the desk (poses, phases, the flying
- * book) and the zoom from the desk into the reader (moved verbatim from Bookshelf).
+ * The shelf's motion: a book's flight between its place on the shelf and the desk, and the zoom from the
+ * open book into the reader.
  */
 
 import React, { useLayoutEffect, useRef } from 'react';
-import { animate } from 'motion/react';
-import { type StoredDocumentMeta } from '../../utils/documentStorage';
-import { clothVars, DocumentCover, monogram, SpineFace, type Look } from './shelfLook';
+import type { StoredDocumentMeta } from '../../utils/documentStorage';
+import { Book } from './ShelfBook';
+import { DEPTH, type Look } from './shelfLook';
 
-/* ── The flight between shelf and desk ─────────────────────────────────────
-   A book is a CSS box: its spine faces out on the shelf, its front cover (hinged
-   at the spine) and first page sit on the right-hand side. One eased clock drives
-   a pose per frame, transform only. Each way takes about 1.4s from click to settle:
-   to the desk, pull 300ms + arc 550ms (ease-in-out cubic) + land 150ms (ease-out
-   cubic), then the cover opens, 400ms; back to the shelf, the cover closes 300ms,
-   then 1100ms: 78% arc and 22% push into the slot. Previous/Next sends the old
-   book back at 800ms and the new one after 400ms at 600/1000 speed (1.4s in all).
-   Every curve is monotonic: no spring, no overshoot. */
+/* ── The flight ────────────────────────────────────────────────────────────
+   The book is lifted out of its place, turns its cover to the reader on the way down, lands, and the
+   cover swings open. Shelving plays the same flight backwards, a little faster. Both ways are eased, one
+   way only: no spring, no overshoot. */
+export const FLIGHT_MS = 1400;
+export const SHELVE_RATE = 1.1;
 
-export type Pose = { x: number; y: number; s: number; ry: number; rz: number; leaf: number };
-export type Flight = { key: number; id: string; to: 'desk' | 'shelf'; from: Pose; fromSlot: boolean; fast: boolean; delay: number };
-
-export const DESK_TILT = -3;
-export const SWAP_DELAY = 400;
-/** Keys that scroll the page; pressing one hands the scroll back to the reader. */
-export const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Home', 'End']);
-export const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-export const out = (t: number) => 1 - Math.pow(1 - t, 3);
-export const mix = (a: number, b: number, e: number) => a + (b - a) * e;
-export const mixPose = (a: Pose, b: Pose, e: number): Pose => ({
-  x: mix(a.x, b.x, e),
-  y: mix(a.y, b.y, e),
-  s: mix(a.s, b.s, e),
-  ry: mix(a.ry, b.ry, e),
-  rz: mix(a.rz, b.rz, e),
-  leaf: mix(a.leaf, b.leaf, e)
-});
-export const bezier = (a: number, c: number, b: number, e: number) => (1 - e) * (1 - e) * a + 2 * e * (1 - e) * c + e * e * b;
-export const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
-
-/** Keyboard focus only: Chromium flags a clicked button `:focus-visible` after any later key (even
-    Cmd alone), so the app's last input mode on <html> (set in App.tsx) has the final say. */
-export const keyboardFocus = (el: Element) => el.matches(':focus-visible') && document.documentElement.dataset.input !== 'pointer';
-
-/** The element that scrolls the page around `el`: its nearest scrolling ancestor, else the document. */
-export function pageScroller(el: Element): HTMLElement {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-  }
-  return (document.scrollingElement as HTMLElement) ?? document.documentElement;
+export interface Point {
+  x: number;
+  y: number;
+}
+/** Both ends in the stage's coordinates, so the page may scroll meanwhile. `scale`: the open page's height over the book's. */
+export interface Route {
+  from: Point;
+  to: Point;
+  scale: number;
 }
 
-/** A flight to the desk, in ms: pull out of the slot, arc across, land, open the cover. */
-export function deskPhases(f: Pick<Flight, 'fast' | 'fromSlot'>) {
-  const k = f.fast ? 600 / 1000 : 1;
-  const pull = f.fromSlot ? 300 * k : 0;
-  const arc = 550 * k;
-  const land = 150 * k;
-  const open = 400;
-  return { pull, arc, land, open, total: pull + arc + land + open };
+export function flightFrames({ from, to, scale }: Route, w: number, h: number): Keyframe[] {
+  const d = h * DEPTH;
+  const pose = (p: Point, z: number, rx: number, ry: number, s: number) =>
+    `translate(${p.x - w / 2}px,${p.y - h / 2}px) perspective(1500px) translateZ(${z}px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(${s},${s},${s})`;
+  const down = pose(to, (-w / 2) * scale, 0, -90, scale);
+  return [
+    { offset: 0, transform: pose(from, -d / 2, -4, 0, 1), easing: 'cubic-bezier(.45,0,.75,.6)' },
+    { offset: 0.2, transform: pose({ x: from.x, y: from.y - 26 }, -d / 2 + 90, -7, -8, 1), easing: 'cubic-bezier(.3,.35,.2,1)' },
+    { offset: 0.7, transform: down },
+    { offset: 1, transform: down }
+  ];
 }
+const COVER_FRAMES: Keyframe[] = [
+  { transform: 'rotateY(90deg)' },
+  { offset: 0.62, transform: 'rotateY(90deg)', easing: 'cubic-bezier(.6,0,.2,1)' },
+  { transform: 'rotateY(-90deg)' }
+];
 
-/** A flight back to the shelf, in ms: close the cover (as far as it is open), arc over, push in. */
-export function shelfPhases(f: Pick<Flight, 'fast' | 'from'>) {
-  const trip = f.fast ? 600 : 1100;
-  const close = (f.fast ? 200 : 300) * (-f.from.leaf / 180);
-  return { close, arc: trip * 0.78, push: trip * 0.22, total: close + trip };
-}
-
-export function phases(f: Flight) {
-  return f.to === 'desk' ? deskPhases(f) : shelfPhases(f);
-}
-
-/** Where a flight is `ms` into it, given where it is headed now. */
-export function poseAt(f: Flight, ms: number, target: Pose): Pose {
-  if (f.to === 'desk') {
-    const p = deskPhases(f);
-    const pulled = f.fromSlot ? { ...f.from, y: f.from.y - 14, s: f.from.s * 1.08 } : f.from;
-    const preLand = { ...target, y: target.y - 16 };
-    if (ms < p.pull) return mixPose(f.from, pulled, inOut(ms / p.pull));
-    const a = ms - p.pull;
-    if (a < p.arc) {
-      // Out and across first, then down onto the desk: the control point sits level with the pulled book.
-      const e = inOut(a / p.arc);
-      const turn = mixPose(pulled, { ...preLand, leaf: 0 }, e);
-      return { ...turn, x: bezier(pulled.x, preLand.x, preLand.x, e), y: bezier(pulled.y, pulled.y - 24, preLand.y, e) };
-    }
-    const l = a - p.arc;
-    if (l < p.land) return mixPose(preLand, target, out(l / p.land));
-    return { ...target, leaf: -180 * inOut(clamp01((l - p.land) / p.open)) };
-  }
-  // Back to the shelf: close the cover where it lies, lift up and over, push into the slot.
-  const p = shelfPhases(f);
-  const pre = { ...target, y: target.y - 24, s: 1.08 };
-  if (ms < p.close) return { ...f.from, leaf: f.from.leaf * (1 - inOut(ms / p.close)) };
-  const shut = { ...f.from, leaf: 0 };
-  const a = ms - p.close;
-  if (a < p.arc) {
-    const e = inOut(a / p.arc);
-    const turn = mixPose(shut, pre, e);
-    return { ...turn, x: bezier(shut.x, shut.x, pre.x, e), y: bezier(shut.y, pre.y - 24, pre.y, e) };
-  }
-  return mixPose(pre, target, out(clamp01((a - p.arc) / p.push)));
+export interface Flight {
+  id: string;
+  /** On its way back to the shelf. */
+  back: boolean;
+  /** Lies open on the desk, which draws it from then on; this one waits, hidden, for the way back. */
+  landed: boolean;
 }
 
 export const FlyingBook: React.FC<{
   flight: Flight;
   doc: StoredDocumentMeta;
   look: Look;
-  target: (f: Flight) => Pose | null;
-  poses: Map<string, Pose>;
-  /** Bumped when the shelf scrolls or the stage resizes: the only times the cached target moves. */
-  layout: React.RefObject<number>;
-  onDone: (f: Flight) => void;
-}> = ({ flight, doc, look, target, poses, layout, onDone }) => {
-  const bookRef = useRef<HTMLDivElement>(null);
-  const leafRef = useRef<HTMLDivElement>(null);
-  const t = look.width;
-  const h = look.height;
-  const c = Math.round(h * 0.75);
-
-  // Latest callbacks without restarting the flight on every parent render.
-  const live = useRef({ target, onDone });
-  live.current = { target, onDone };
+  tabs: string;
+  /** Measured when it leaves, either way: the shelf may have been scrolled since. */
+  route: (id: string) => Route | null;
+  onDone: (flight: Flight) => void;
+}> = ({ flight, doc, look, tabs, route, onDone }) => {
+  const book = useRef<HTMLDivElement>(null);
+  const cover = useRef<HTMLDivElement>(null);
+  const live = useRef({ flight, onDone });
+  live.current = { flight, onDone };
+  const runs = useRef<Animation[]>([]);
+  const { back } = flight;
 
   useLayoutEffect(() => {
-    const book = bookRef.current;
-    const leaf = leafRef.current;
-    if (!book || !leaf) return;
-    let last = flight.from;
-    // The target is measured once and again only after a shelf scroll or a stage resize, not every frame.
-    let goal: Pose | null = null;
-    let seen = -1;
-    const aim = () => {
-      if (!goal || seen !== layout.current) {
-        goal = live.current.target(flight);
-        seen = layout.current;
-      }
-      return goal ?? last;
-    };
-    const draw = (p: Pose) => {
-      last = p;
-      poses.set(flight.id, p);
-      const ry = (p.ry * Math.PI) / 180;
-      // Keep the face nearest the reader on the page plane, so the start and end frames match the
-      // spine and the desk exactly and the book never swells toward the viewer mid-turn.
-      const depth = (t / 2) * Math.abs(Math.sin(ry)) + (c / 2) * Math.cos(ry);
-      book.style.transform = `translate3d(${p.x - t / 2}px, ${p.y - h / 2}px, 0) perspective(1600px) rotateZ(${p.rz}deg) scale3d(${p.s}, ${p.s}, ${p.s}) translateZ(${-depth}px) rotateY(${p.ry}deg)`;
-      leaf.style.transform = `rotateY(${p.leaf}deg)`;
-    };
-    draw(flight.from);
-    // A compositor layer for the flight only; the flyer unmounts when it lands.
-    book.style.willChange = 'transform';
-    const { total } = phases(flight);
-    const controls = animate(0, total, {
-      duration: total / 1000,
-      delay: flight.delay / 1000,
-      ease: 'linear',
-      onUpdate: (ms) => draw(poseAt(flight, ms, aim())),
-      onComplete: () => {
-        book.style.willChange = '';
-        live.current.onDone(flight);
-      }
-    });
-    return () => {
-      controls.stop();
-      book.style.willChange = '';
-      if (poses.get(flight.id) === last) poses.delete(flight.id);
-    };
-  }, [flight, poses, layout, t, h, c]);
+    const el = book.current!;
+    const way = route(doc.id);
+    if (!way) return live.current.onDone(live.current.flight);
+    const frames = flightFrames(way, el.offsetWidth, el.offsetHeight);
+    if (!runs.current.length) {
+      const timing = { duration: FLIGHT_MS, fill: 'both' } as const;
+      const fly = el.animate(frames, timing);
+      fly.onfinish = () => live.current.onDone(live.current.flight);
+      runs.current = [fly, cover.current!.animate(COVER_FRAMES, timing)];
+      return;
+    }
+    (runs.current[0].effect as KeyframeEffect).setKeyframes(frames);
+    for (const run of runs.current) {
+      run.updatePlaybackRate(back ? -SHELVE_RATE : 1);
+      run.play();
+    }
+    // Only a change of direction starts it again; everything else is read when it does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back]);
+  useLayoutEffect(
+    () => () => {
+      runs.current.forEach((run) => run.cancel());
+      runs.current = [];
+    },
+    []
+  );
 
   return (
-    <div ref={bookRef} className="shelf-flyer" aria-hidden="true" style={{ width: t, height: h, ...clothVars(look) }}>
-      <div className="shelf-spine shelf-fly-spine" style={{ width: t, height: h, transform: `translateZ(${c / 2}px)` }}>
-        <SpineFace doc={doc} look={look} />
-      </div>
-      <div className="shelf-fly-side" style={{ width: c, height: h, left: (t - c) / 2, transform: `rotateY(90deg) translateZ(${t / 2}px)` }}>
-        <div className="shelf-fly-page">
-          <DocumentCover doc={doc} className="rounded-[3px]" />
-        </div>
-        <div ref={leafRef} className="shelf-fly-leaf">
-          <div className="shelf-cover">
-            <span className="shelf-label shelf-cover-format">{doc.format}</span>
-            <span className="shelf-cover-title">{doc.title}</span>
-            <span className="shelf-spine-badge">{monogram(doc.title)}</span>
-          </div>
-          <span className="shelf-endpaper shelf-fly-back" />
-        </div>
-      </div>
+    <div className="flyer" aria-hidden="true" style={{ visibility: flight.landed ? 'hidden' : undefined }}>
+      <Book doc={doc} look={look} tabs={tabs} full bookRef={book} coverRef={cover} />
     </div>
   );
 };
+
+const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const mix = (a: number, b: number, e: number) => a + (b - a) * e;
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+
+/** Keyboard focus only: Chromium flags a clicked button `:focus-visible` after any later key (even
+    Cmd alone), so the app's last input mode on <html> (set in App.tsx) has the final say. */
+export const keyboardFocus = (el: Element) => el.matches(':focus-visible') && document.documentElement.dataset.input !== 'pointer';
 
 /* ── Read: the camera pushes in on the desk's open book until page one is the reader's page ── */
 
@@ -201,9 +119,9 @@ export const ZOOM_PUSH = 1.0;
 export const ZOOM_HANDOFF = 0.35;
 /** Give up waiting for the reader's first page after this long and show whatever is there. */
 export const ZOOM_PATIENCE = 3;
-export let zooming = false;
+let zooming = false;
 
-export type Box = { x: number; y: number; w: number };
+type Box = { x: number; y: number; w: number };
 
 /** The desk page's geometry the zoom starts from (see `zoomIntoReader`). */
 export type ZoomStart = {
@@ -211,7 +129,7 @@ export type ZoomStart = {
   from: { x: number; y: number };
   /** The whole page as printed, at desk scale. */
   full: { w: number; h: number };
-  /** How much of the full page the desk's 3:4 crop hides at the sides and the bottom. */
+  /** How much of the full page the desk's crop hides at the sides and the bottom. */
   crop: { x: number; bottom: number };
   /** The sheet's laid-out width; its height is `bw * ratio`. */
   bw: number;
@@ -222,7 +140,7 @@ export type ZoomStart = {
 
 /**
  * The sheet `e` (0 desk, 1 reader) of the way from the desk to `a`, the reader's page 1: its centre,
- * scale, tilt, crop and shadow. Centre and width mix linearly, so every edge moves one way only.
+ * scale, crop and shadow. Centre and width mix linearly, so every edge moves one way only.
  */
 export function zoomFrame(e: number, a: Box, z: ZoomStart) {
   const w = mix(z.full.w, a.w, e);
@@ -232,7 +150,6 @@ export function zoomFrame(e: number, a: Box, z: ZoomStart) {
     x: mix(z.from.x, a.x, e),
     y: mix(z.from.y, a.y + (a.w * z.ratio) / 2, e),
     s,
-    rotate: mix(DESK_TILT, 0, e),
     clipX: z.crop.x * k,
     clipBottom: z.crop.bottom * k,
     radius: 3 / s,
@@ -273,28 +190,27 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
   // Nothing on Home should take keys (a repeated Enter, Escape to shelve) while it fades away.
   (document.activeElement as HTMLElement | null)?.blur();
 
-  const stage = deskBook.closest('.shelf-stage');
-  const stageStyle = stage ? getComputedStyle(stage) : null;
   const tokens = getComputedStyle(document.getElementById('app-container') ?? document.body);
   const ground = tokens.getPropertyValue('--reading-ground');
 
   const root = document.createElement('div');
   root.className = 'shelf-zoom';
   root.setAttribute('aria-hidden', 'true');
-  for (const v of ['--shelf-tooth', '--shelf-cast', '--shelf-cast-edge']) root.style.setProperty(v, stageStyle?.getPropertyValue(v) ?? '');
+  // The page keeps the paper it has on the desk, which the theme sets on an element this layer is not inside.
+  root.style.setProperty('--pp', getComputedStyle(page).getPropertyValue('--pp'));
   const backdrop = document.createElement('div');
   backdrop.className = 'shelf-zoom-ground';
   backdrop.style.background = ground;
   backdrop.style.opacity = '0';
   root.append(backdrop);
 
-  // Desk geometry: the page's laid-out size and centre (its rect is the bounding box of a tilted page).
+  // Desk geometry: the page's laid-out size and centre.
   const w0 = deskBook.offsetWidth;
   const h0 = deskBook.offsetHeight;
   const dr = deskBook.getBoundingClientRect();
   const desk = { x: dr.left + dr.width / 2, y: dr.top + dr.height / 2 };
 
-  // The whole page as it is printed. A PDF's first page is shown on the desk cropped to 3:4 (cover, top);
+  // The whole page as it is printed. A PDF's first page is shown on the desk cropped to the book's shape (cover, top);
   // here it is set uncropped at its own proportions and clipped back to the desk's crop, which opens out.
   const img = page.querySelector('img');
   const ratio = img?.naturalWidth ? img.naturalHeight / img.naturalWidth : h0 / w0;
@@ -325,7 +241,7 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
   const shadow = document.createElement('div');
   shadow.className = 'shelf-zoom-shadow';
   // The desk's own cast, in the sheet's units, so the first frame matches; it fades as the page lifts.
-  shadow.style.boxShadow = `${14 / s0}px ${22 / s0}px ${36 / s0}px var(--shelf-cast), ${2 / s0}px ${3 / s0}px 0 var(--shelf-cast-edge)`;
+  shadow.style.boxShadow = `0 ${18 / s0}px ${18 / s0}px rgb(0 0 0 / 0.28)`;
   const leaf = page.cloneNode(true) as HTMLElement;
   sheet.append(shadow, leaf);
   // A text page is set larger than the reader sets its lines, so the two would double-expose: it fades
@@ -339,9 +255,7 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
   document.body.append(root);
 
   // The page's centre at the desk pose: the crop's centre sits (full.h - h0)/2 above the full page's.
-  const tilt = (DESK_TILT * Math.PI) / 180;
-  const off = (full.h - h0) / 2;
-  const from = { x: desk.x - off * Math.sin(tilt), y: desk.y + off * Math.cos(tilt) };
+  const from = { x: desk.x, y: desk.y + (full.h - h0) / 2 };
 
   deskBook.style.visibility = 'hidden';
   const started = performance.now();
@@ -355,11 +269,11 @@ export function zoomIntoReader(deskBook: HTMLElement, reduced: boolean, open: ()
   let prev: Box | null = null;
   let raf = 0;
 
-  // The full page's box moves on straight lines (centre and width mixed linearly), so every edge,
-  // the scale and the tilt each travel one way only.
+  // The full page's box moves on straight lines (centre and width mixed linearly), so every edge
+  // and the scale, travel one way only.
   const draw = (e: number, a: Box) => {
     const z = zoomFrame(e, a, { from, full, crop, bw, ratio, s0 });
-    sheet.style.transform = `translate3d(${z.x - bw / 2}px, ${z.y - bh / 2}px, 0) rotate(${z.rotate}deg) scale(${z.s})`;
+    sheet.style.transform = `translate3d(${z.x - bw / 2}px, ${z.y - bh / 2}px, 0) scale(${z.s})`;
     sheet.style.clipPath = `inset(0 ${z.clipX}px ${z.clipBottom}px round ${z.radius}px)`;
     shadow.style.opacity = String(z.shadow);
     // The binding's curve belongs to the book on the desk, not to the reader's page.

@@ -801,6 +801,7 @@ export default function App() {
     <div
       id="app-container"
       inert={switchingLibrary}
+      data-focus={focusOn || undefined}
       className={`min-h-screen flex flex-row font-sans transition-colors duration-200 overflow-x-clip w-full max-w-full ${
         isDark ? 'bg-night text-paper dark' : 'bg-paper text-ink'
       }`}
@@ -831,7 +832,6 @@ export default function App() {
           isOpen={isSidebarOpen}
           onClose={() => setIsSidebarOpen(false)}
           onNavigate={navigate}
-          isDark={isDark}
           currentScreen={currentScreen}
           currentFolderId={folderId}
           onOpenFolder={openFolder}
@@ -957,7 +957,6 @@ export default function App() {
                 onNavigate={navigate}
                 onOpenMenu={() => setIsSidebarOpen(true)}
                 onOpenSearch={() => setIsSearchOpen(true)}
-                isDark={isDark}
               />
             </div>
 
@@ -994,6 +993,7 @@ export default function App() {
                         onCloseFolder={closeFolder}
                         onOpenDocument={handleOpenStoredDocument}
                         onResume={resumeReading}
+                        onOpenMotifTracer={() => setMotifOpen(true)}
                       />
                     )}
 
@@ -1046,11 +1046,7 @@ export default function App() {
 
         {/* Persistent Bottom Navigation (mobile only via md:hidden in component) */}
         {!focusOn && (
-          <BottomNav
-            currentScreen={currentScreen}
-            onNavigate={navigate}
-            isDark={isDark}
-          />
+          <BottomNav currentScreen={currentScreen} onNavigate={navigate} />
         )}
       </div>
 

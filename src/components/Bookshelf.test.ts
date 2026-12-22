@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageScale } from './shelf/shelfLook';
+import { BINDINGS, shelfScale, spineLook, titleGround } from './shelf/shelfLook';
 
 const ctx = {
   font: '600 10px serif',
@@ -45,29 +45,17 @@ test('no line is longer than the spine allows, and columns stay within the bread
   }
 });
 
-test('every spine cloth keeps its title and foot text at 4.5:1 or more', async () => {
-  const { CLOTHS } = await import('./Bookshelf');
+test('every binding keeps its title at 4.5:1 or more', async () => {
   const { contrast, parseHex } = await import('../utils/markFill');
-  // The format label is drawn at 85% opacity; check it composited over the cloth too.
-  const blend = (fg: number[], bg: number[], a: number) => fg.map((v, i) => Math.round(a * v + (1 - a) * bg[i])) as [number, number, number];
-  for (const c of CLOTHS) {
-    const ink = parseHex(c.ink)!;
-    const base = parseHex(c.base)!;
-    const band = parseHex(c.band)!;
-    assert.ok(contrast(ink, base) >= 4.5, `${c.name} ink on base`);
-    assert.ok(contrast(ink, band) >= 4.5, `${c.name} ink on band`);
-    assert.ok(contrast(blend(ink, base, 0.85), base) >= 4.5, `${c.name} format label`);
-  }
+  for (const b of BINDINGS) assert.ok(contrast(parseHex(b.ink)!, parseHex(titleGround(b))!) >= 4.5, `${b.kind} ${b.cover}`);
 });
 
-test('the cloth palette is one muted family: low chroma, close in lightness', async () => {
-  const { CLOTHS } = await import('./Bookshelf');
-  const { luminance, parseHex } = await import('../utils/markFill');
-  const lums = CLOTHS.map((c) => luminance(parseHex(c.base)!));
-  assert.ok(Math.max(...lums) - Math.min(...lums) < 0.3, 'lightness spread');
-  for (const c of CLOTHS) {
-    const rgb = parseHex(c.base)!;
-    assert.ok((Math.max(...rgb) - Math.min(...rgb)) / 255 < 0.2, `${c.name} chroma`);
+test('a book looks the same every time, and is never taller than the shelf allows', () => {
+  for (let i = 0; i < 300; i++) {
+    const doc = { id: `book-${i}`, wordCount: i * 900 };
+    const look = spineLook(doc);
+    assert.deepEqual(look, spineLook(doc));
+    assert.ok(look.height >= 232 && look.height <= 288 && look.width >= 36 && look.width <= 76, JSON.stringify(look));
   }
 });
 
@@ -93,9 +81,8 @@ test('page one keeps a verbatim poem’s line breaks and stanza gaps; prose is o
   assert.deepEqual(pageParagraphs('   \n\n', 'verbatim'), []);
 });
 
-test('books grow with the stage, but not past a short window or into scrolling', () => {
-  assert.equal(stageScale(1520, 88, 400, 1100), 1.5);
-  assert.equal(stageScale(1520, 88, 400, 700), 1.05);
-  assert.equal(stageScale(1520, 88, 1200, 1100), 1.05);
-  assert.equal(stageScale(700, 88, 400, 500), 1);
+test('the shelf grows with the window, but leaves the open page its height', () => {
+  assert.equal(shelfScale(800, 104, 336), 1);
+  assert.ok(shelfScale(1200, 104, 336) === 1.3);
+  assert.equal(shelfScale(600, 104, 336), 0.86);
 });

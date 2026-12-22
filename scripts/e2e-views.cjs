@@ -9,7 +9,7 @@
  * 3. Fit page: the whole page fits the window, width and height.
  * 4. A book saved at a big zoom opens fitted to a small window.
  * 5. Text reader spread: a fold turn is gone within about 700 ms; key repeat moves one spread per press.
- * 6. The page number in 1, 2, 4 and 6 page views, and Resume Reading landing on the saved page.
+ * 6. The page number in 1, 2, 4 and 6 page views, and Keep reading landing on the saved page.
  * 7. The saved page survives failed answers, page edits, collapsing, quick presses and closing mid-turn.
  * Also in book view: quick turns never skip a pair, a turn asked for during another starts within
  * about 350 ms, a turning leaf is never painted over by the old page's marks, and two quick
@@ -409,21 +409,21 @@ async function main() {
   const inBook = await js(`return [...document.querySelectorAll('.spread-book [data-page-number]:not([data-offstage])')].map((p) => Number(p.dataset.pageNumber));`);
   const bookSaved = await savedPage();
   check('Page number, 2 pages: the saved place is the left page of the open pair', inBook[0] === 15 && bookSaved === 15, JSON.stringify({ inBook, saved: bookSaved }));
-  // Resume Reading lands on the saved page, at the saved zoom.
+  // Keep reading lands on the saved page, at the saved zoom.
   // Set while the book is shut (an open one writes its own place back), then as after a relaunch.
   await openLong({ ...longSession, currentScreen: 'home', analysisDoc: { ...longSession.analysisDoc, text: 'x' } });
   await api(`/documents/${long.id}/reading-state`, 'PUT', { readingState: { scale: 0.9, page: 8, viewMode: 'single' } });
   await js(`localStorage.clear(); return true;`);
   await win.loadURL(base);
   await js(`
-    const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Resume Reading'));
+    const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Keep reading'));
     for (const t0 = performance.now(); !find() && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 100));
     find().click();
     return true;
   `);
   await sleep(5000);
   const resumed = (await api(`/documents/${long.id}/reading-state`)).readingState;
-  check('Resume Reading opens on the saved page at the saved zoom', resumed.page === 8 && resumed.scale === 0.9, JSON.stringify(resumed));
+  check('Keep reading opens on the saved page at the saved zoom', resumed.page === 8 && resumed.scale === 0.9, JSON.stringify(resumed));
   // A plain open (not Resume) after a relaunch leaves the saved page alone, even when the saved
   // zoom is the one the book would open at anyway (nothing then changes to trigger a second save).
   for (const scale of [0.9, openingScale]) {
@@ -527,7 +527,7 @@ async function main() {
     return doc.id;
   };
   const savedIn = async (id) => (await api(`/documents/${id}/reading-state`)).readingState.page;
-  /** Resume Reading. `stall`: that page is said to be unsized for 2.5 s, as on a slow computer. */
+  /** Keep reading. `stall`: that page is said to be unsized for 2.5 s, as on a slow computer. */
   const resume = (stall = 0, before = '') =>
     js(`
       ${before}
@@ -536,7 +536,7 @@ async function main() {
         slow.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-page-sized'] });
         setTimeout(() => slow.disconnect(), 2500);
       }
-      const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Resume Reading'));
+      const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Keep reading'));
       for (const t0 = performance.now(); !find() && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 50));
       find().click();
       for (const t0 = performance.now(); !document.querySelector('[data-page-number]') && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 20));

@@ -7,7 +7,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowRight, X } from './icons';
-import { CLOTHS } from './Bookshelf';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 export interface TutorialStep {
@@ -36,6 +35,17 @@ const Lines: React.FC<{ x: number; y: number; w: number; n: number; gap?: number
     ))}
   </>
 );
+
+/** Flat colours for the drawings: a book's cloth and the band round it. */
+const CLOTHS = [
+  { base: '#bcc5b0', band: '#a3ae95' },
+  { base: '#d3cabb', band: '#bcb2a1' },
+  { base: '#dfc3ba', band: '#caa89d' },
+  { base: '#ccb09f', band: '#b69683' },
+  { base: '#bccacd', band: '#a2b3b7' },
+  { base: '#e2d7c1', band: '#cdbfa4' },
+  { base: '#c8c0cc', band: '#b0a7b6' }
+];
 
 const ShelfArt: React.FC = () => {
   const spines = [

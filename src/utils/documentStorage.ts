@@ -317,9 +317,9 @@ export interface StoredAnnotationSet {
  * still on disk. A request that fails while the server is still starting is enough to do it.
  * Failure and emptiness are different answers and callers must be able to tell them apart.
  */
-export async function fetchAnnotations(id: string): Promise<StoredAnnotationSet | null> {
+export async function fetchAnnotations(id: string, signal?: AbortSignal): Promise<StoredAnnotationSet | null> {
   try {
-    const res = await fetch(`/api/documents/${id}/annotations`);
+    const res = await fetch(`/api/documents/${id}/annotations`, { signal });
     if (!res.ok) return null;
     const body = await res.json();
     return { annotations: Array.isArray(body.annotations) ? body.annotations : [] };

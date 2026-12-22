@@ -2,9 +2,11 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
 export const HOME_IDS = ['highlight', 'links', 'collapse'];
-// If they cannot be read, the shelf above must not go down with them: the button still leads to Help.
+/** Stands in for cards that could not be read, and gives back the height that was kept for them. */
+const Missing: React.FC = () => <p className="home-cards-missing">The tutorials could not be shown here just now. They are all in Help.</p>;
+// The shelf above must not go down with them.
 const HelpCards = lazy<React.FC<{ ids: string[] }>>(() =>
-  import('./HelpCards').then((m) => ({ default: m.HelpCards })).catch(() => ({ default: () => null }))
+  import('./HelpCards').then((m) => ({ default: m.HelpCards })).catch(() => ({ default: Missing }))
 );
 
 export const HomeTutorials: React.FC<{ onSeeAll: () => void }> = ({ onSeeAll }) => {
@@ -17,12 +19,12 @@ export const HomeTutorials: React.FC<{ onSeeAll: () => void }> = ({ onSeeAll }) 
     return () => seen.disconnect();
   }, []);
   return (
-    <section ref={root} className="mt-14 border-t border-[var(--line)] pt-7" aria-labelledby="home-tutorials">
+    <section ref={root} className="home-tutorials" aria-labelledby="home-tutorials">
       <h2 id="home-tutorials" className="title-hand sec-title mb-5">
         Tutorials
       </h2>
       {/* The cards' own height is kept for them (measured; words move beside the picture at 1240px), so the page does not jump. */}
-      <div className="min-h-[1980px] min-[1240px]:min-h-[1690px]">
+      <div className="min-h-[1980px] min-[1240px]:min-h-[1690px] has-[.home-cards-missing]:min-h-0">
         {near && (
           <Suspense>
             <HelpCards ids={HOME_IDS} />

@@ -1,17 +1,10 @@
 /**
- * How a book looks on the shelf: monograms, sizes, the opening page, the cover, spine cloths and their
- * look, the fitted spine title, and the small drawn pieces (moved verbatim from Bookshelf).
+ * How a book looks: its binding and size, the title fitted to its spine, and its first page.
  */
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { documentThumbnail } from '../../utils/documentThumbnail';
 import { fetchDocumentText, type StoredDocumentMeta } from '../../utils/documentStorage';
-
-export function monogram(title: string): string {
-  const words = title.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  return (words[0][0] + (words[1]?.[0] ?? '')).toUpperCase();
-}
 
 export const formatBytes = (bytes: number) =>
   !bytes ? '—' : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -30,7 +23,7 @@ export function pageParagraphs(text: string, layout?: 'verbatim'): string[] {
 
 /* The opening paragraphs of a document without a rendered page, set as its page one. One local read
    per book and edit (no network, no AI), kept for the session; a failed read is not kept. */
-export const openings = new Map<string, Promise<string[] | null>>();
+const openings = new Map<string, Promise<string[] | null>>();
 
 export function openingParagraphs(doc: StoredDocumentMeta): Promise<string[] | null> {
   const key = `${doc.id}:${doc.updatedAt}`;
@@ -83,22 +76,41 @@ export const DocumentCover: React.FC<{ doc: StoredDocumentMeta; className?: stri
   );
 };
 
+/** Titles in gold leaf, dark ink or pale ink. */
+const GOLD = '#e6c67e';
+const INK = '#201a12';
+const PALE = '#efe8d8';
+const [OX, NAVY, FOREST, MUSTARD, BONE, COAL, TAN, TEAL, PLUM, SLATE] = ['#5c1a1e', '#1b2a49', '#1d4030', '#b98a2c', '#d3cab8', '#2b2b2d', '#74442a', '#1c464b', '#452338', '#414e5a'];
+
 /**
- * Cloth colours for spines: base, ink, and the painted band near the foot. One muted pastel
- * family (low chroma, close in lightness) so the shelf reads as a single quiet set in either
- * theme; the warm near-black ink keeps every title at 4.5:1 or more on base and band
- * (checked in Bookshelf.test.ts).
+ * How books are bound: full leather with raised bands and a title label, plain cloth stamped with its
+ * title, cloth with a paper label (`quarter`), and a printed jacket. `cover` is the board's colour, `ink`
+ * the title's, `second` the label or the jacket's band.
  */
-export const CLOTHS = [
-  { name: 'sage', base: '#bcc5b0', ink: '#2a2621', band: '#a3ae95' },
-  { name: 'stone', base: '#d3cabb', ink: '#2a2621', band: '#bcb2a1' },
-  { name: 'blush', base: '#dfc3ba', ink: '#2a2621', band: '#caa89d' },
-  { name: 'clay', base: '#ccb09f', ink: '#2a2621', band: '#b69683' },
-  { name: 'mist', base: '#bccacd', ink: '#2a2621', band: '#a2b3b7' },
-  { name: 'oat', base: '#e2d7c1', ink: '#2a2621', band: '#cdbfa4' },
-  { name: 'heather', base: '#c8c0cc', ink: '#2a2621', band: '#b0a7b6' },
-  { name: 'lichen', base: '#aeb5a0', ink: '#2a2621', band: '#969e88' }
+export const BINDINGS = [
+  { kind: 'jacket', cover: MUSTARD, ink: INK, second: OX },
+  { kind: 'leather', cover: OX, ink: GOLD, second: '#1d1512' },
+  { kind: 'quarter', cover: SLATE, ink: INK, second: BONE },
+  { kind: 'cloth', cover: NAVY, ink: PALE, second: NAVY },
+  { kind: 'leather', cover: COAL, ink: GOLD, second: OX },
+  { kind: 'cloth', cover: '#7a1d22', ink: GOLD, second: OX },
+  { kind: 'quarter', cover: FOREST, ink: INK, second: BONE },
+  { kind: 'jacket', cover: TEAL, ink: PALE, second: MUSTARD },
+  { kind: 'leather', cover: TAN, ink: '#f6dc9e', second: '#2a1710' },
+  { kind: 'cloth', cover: NAVY, ink: GOLD, second: NAVY },
+  { kind: 'quarter', cover: '#50552f', ink: INK, second: BONE },
+  { kind: 'cloth', cover: BONE, ink: '#4d1518', second: BONE },
+  { kind: 'leather', cover: '#16353c', ink: GOLD, second: COAL },
+  { kind: 'jacket', cover: BONE, ink: INK, second: FOREST },
+  { kind: 'cloth', cover: PLUM, ink: GOLD, second: PLUM },
+  { kind: 'leather', cover: FOREST, ink: GOLD, second: OX },
+  { kind: 'cloth', cover: COAL, ink: PALE, second: COAL },
+  { kind: 'quarter', cover: OX, ink: INK, second: BONE },
+  { kind: 'jacket', cover: SLATE, ink: PALE, second: BONE },
+  { kind: 'cloth', cover: MUSTARD, ink: INK, second: MUSTARD }
 ] as const;
+/** What a title is printed on: its label, else the cover. */
+export const titleGround = (b: (typeof BINDINGS)[number]) => (b.kind === 'leather' || b.kind === 'quarter' ? b.second : b.cover);
 
 export function hash(text: string): number {
   let h = 2166136261;
@@ -107,54 +119,44 @@ export function hash(text: string): number {
 }
 
 export type Look = ReturnType<typeof spineLook>;
+/** A board's width over its height, the same as a page of the open book. */
+export const DEPTH = 0.68;
 
-/** `k` scales the whole book with the stage (1 to MAX_SCALE), so a wide window gets bigger books. */
+/** Fixed per book, from its id and length. `k` scales the whole book with the shelf. */
 export function spineLook(doc: Pick<StoredDocumentMeta, 'id' | 'wordCount'>, k = 1) {
   const h = hash(doc.id);
-  const cloth = CLOTHS[h % CLOTHS.length];
-  // Thicker for longer books: about 34px for an essay, capped at 66px for a long novel.
-  const width = Math.round(k * Math.min(66, 30 + Math.sqrt(Math.max(0, doc.wordCount)) / 6));
-  // Floored, so no spine is taller than 306 * k (the row's reserved height).
-  const height = Math.floor(k * (262 + ((h >> 4) % 5) * 11));
-  return { ...cloth, width, height, bandAt: 70 + ((h >> 8) % 14) };
+  // Thicker for longer books: about 42px for an essay, 76px for a long novel.
+  const width = Math.round(k * Math.min(76, 36 + Math.sqrt(Math.max(0, doc.wordCount)) / 6.5));
+  // 232 to 288: the shelf keeps room over the tallest for its tabs and for leaning out.
+  const height = Math.round(k * (232 + ((h >>> 8) % 15) * 4));
+  return { ...BINDINGS[h % BINDINGS.length], h, k, width, height };
 }
 
-/* Books grow with the stage from 760px wide, up to 1.5x (then the shelf is about as wide as the desk
-   below it), but never so far that a shelf which fits at 1x would start to scroll: `span` is the
-   books' width at 1x, and they may take 90% of the row. 0.05 steps, so a window drag refits titles
-   a handful of times, not on every pixel. In a short window the books stop growing while the whole
-   shelf still stands under the page's heading: about 372px of page is not books. */
-export const MAX_SCALE = 1.5;
-export function stageScale(stageWidth: number, rowPadding: number, span: number, windowHeight: number) {
-  const fits = span > 0 ? (0.9 * (stageWidth - rowPadding)) / span : MAX_SCALE;
-  return Math.min(MAX_SCALE, Math.max(1, Math.floor(Math.min(stageWidth / 760, fits, (windowHeight - 372) / 306) * 20) / 20));
-}
+/** How large the shelf is drawn: it grows with the window, once the open page under it (`page`) and all else (`rest`) have their height. */
+export const shelfScale = (windowHeight: number, rest: number, page: number) =>
+  Math.max(0.86, Math.min(1.3, Math.floor(Math.min((windowHeight - 34) / 766, (windowHeight - rest - page) / 352) * 50) / 50));
 
 /** "N% completed", or nothing for a book never opened (`progressPercent` null). */
 export const progressLabel = (doc: { progressPercent?: number | null }) =>
   typeof doc.progressPercent === 'number' ? `${Math.round(doc.progressPercent)}% completed` : '';
 
-export const clothVars = (look: Look) =>
-  ({ color: look.ink, '--cloth': look.base, '--band': look.band, '--band-at': `${look.bandAt}%` }) as React.CSSProperties;
+export const clothVars = (look: Look) => ({ '--cloth': look.cover, '--ink': look.ink, '--second': look.second }) as React.CSSProperties;
 
-export const monthLabel = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
-
-export type ShelfItem = { kind: 'book'; doc: StoredDocumentMeta } | { kind: 'bookend'; key: string; label: string };
+export const monthLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 
 /* ── Spine titles ──────────────────────────────────────────────────────────
-   The reference sets each spine title on a canvas: the largest size from 7px up
-   to about half the spine's thickness at which the title wraps into the columns
-   the spine has room for (1, 2, or 3 when 40px or thicker), lines balanced;
-   failing that, the smallest size with the last column cut at a word and "…". */
-export let measureCtx: CanvasRenderingContext2D | null = null;
+   Measured on a canvas: the largest size, from `max` down to 7px, at which the title wraps into the
+   columns its place has room for (1, 2, or 3 when 40px or thicker), lines balanced; failing that, the
+   smallest size with the last column cut at a word and "…". */
+let measureCtx: CanvasRenderingContext2D | null = null;
 
-export function fitSpineTitle(title: string, breadth: number, length: number, family: string) {
+export function fitSpineTitle(title: string, breadth: number, length: number, family: string, max = Math.min(16, breadth * 0.52), tracking = 0) {
   measureCtx ??= document.createElement('canvas').getContext('2d');
   const ctx = measureCtx;
   if (!ctx || length <= 0) return null;
-  const width = (text: string) => ctx.measureText(text).width;
-  const columnsFor = (size: number) => Math.max(1, Math.min(breadth >= 40 ? 3 : 2, Math.floor((breadth - 4) / (size * 1.08))));
+  let size = Math.max(7, max);
+  const width = (text: string) => ctx.measureText(text).width + text.length * tracking * size;
+  const columnsFor = () => Math.max(1, Math.min(breadth >= 40 ? 3 : 2, Math.floor((breadth - 4) / (size * 1.08))));
   const words = title.trim().split(/\s+/).filter(Boolean);
   const wrap = (max: number) => {
     const out: string[] = [];
@@ -181,17 +183,18 @@ export function fitSpineTitle(title: string, breadth: number, length: number, fa
     return wrap(hi);
   };
 
-  for (let size = Math.max(7, Math.min(16, breadth * 0.52)); size >= 7; size -= 0.5) {
+  for (; size >= 7; size -= 0.5) {
     ctx.font = `600 ${size}px ${family}`;
-    const n = columnsFor(size);
+    const n = columnsFor();
     const lines = wrap(length);
     if (lines.length <= n && lines.every((l) => width(l) <= length)) {
       return { size, lines: lines.length > 1 ? balance(lines.length) : lines };
     }
   }
 
+  size = 7;
   ctx.font = `600 7px ${family}`;
-  const n = columnsFor(7);
+  const n = columnsFor();
   const clip = (text: string) => {
     if (width(text) <= length) return text;
     let lo = 0;
@@ -214,62 +217,13 @@ export function fitSpineTitle(title: string, breadth: number, length: number, fa
   return { size: 7, lines: lines.map(clip) };
 }
 
-export const SpineTitle: React.FC<{ title: string; breadth: number; height: number }> = ({ title, breadth, height }) => {
-  const boxRef = useRef<HTMLSpanElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState<{ size: number; lines: string[] } | null>(null);
-
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    const text = textRef.current;
-    if (!box || !text) return;
-    let alive = true;
-    // The title box changes size with the spine (`height`, the stage scale) and when the webfont arrives.
-    const run = () => alive && setFit(fitSpineTitle(title, breadth, box.clientHeight - 2, getComputedStyle(text).fontFamily));
-    run();
-    void document.fonts?.ready.then(run);
-    return () => {
-      alive = false;
-    };
-  }, [title, breadth, height]);
-
-  return (
-    <span ref={boxRef} className="shelf-spine-title">
-      <span ref={textRef} style={{ fontSize: fit?.size ?? 13 }}>
-        {fit
-          ? fit.lines.map((line, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && <br />}
-                {line}
-              </React.Fragment>
-            ))
-          : title}
-      </span>
-    </span>
-  );
-};
-
-/** What a spine shows, on the shelf and in flight. */
-export const SpineFace: React.FC<{ doc: StoredDocumentMeta; look: Look }> = ({ doc, look }) => (
-  <>
-    {doc.annotationCount > 0 && <span className="shelf-ribbon" aria-hidden="true" />}
-    <SpineTitle title={doc.title} breadth={look.width - 6} height={look.height} />
-    <span className="shelf-spine-foot">
-      <span className="shelf-spine-format">{doc.format}</span>
-      <span className="shelf-spine-badge">{monogram(doc.title)}</span>
-    </span>
-  </>
-);
-
-/** A short hand-drawn arrow, the shelf's pointer. */
-export const Doodle: React.FC<{ className?: string; d: string; viewBox: string; style?: React.CSSProperties; show?: boolean }> = ({
-  className,
-  d,
-  viewBox,
-  style,
-  show
-}) => (
-  <svg viewBox={viewBox} style={style} data-show={show ? '' : undefined} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
+/** One word per line, across the spine: the size that fits, or null when the words are too long to read that way. */
+export function fitLabel(title: string, breadth: number, height: number, family: string, max: number): { size: number; lines: string[] } | null {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return null;
+  const ctx = measureCtx;
+  const lines = title.trim().split(/\s+/);
+  ctx.font = `600 100px ${family}`;
+  const size = Math.min(max, (breadth * 100) / Math.max(...lines.map((w) => ctx.measureText(w).width)), height / (lines.length * 1.12));
+  return size >= 9.5 ? { size, lines } : null;
+}
