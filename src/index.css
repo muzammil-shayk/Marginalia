@@ -1738,7 +1738,7 @@ main[data-annotation-surface] ::selection {
     opacity: 0;
   }
 }
-/* Settings, Add Document and the dialogs: one reading column of ruled sections and label/control rows. */
+/* Settings and the dialogs: one reading column of ruled sections and label/control rows. */
 @layer components {
   .form-col {
     max-width: 760px;
@@ -1839,17 +1839,20 @@ main[data-annotation-surface] ::selection {
   }
   .drop-zone {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    gap: 14px 18px;
-    padding: 24px;
+    justify-content: center;
+    text-align: center;
+    gap: 18px;
+    min-height: 220px;
+    padding: 32px;
     border: 1.5px dashed var(--line-strong);
     border-radius: 10px;
     background: var(--surface);
     cursor: pointer;
   }
   .drop-zone > div {
-    flex: 1 1 240px;
+    max-width: 100%;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -1859,6 +1862,24 @@ main[data-annotation-surface] ::selection {
   }
   .drop-zone[data-dragging] {
     background: var(--nav-active-bg);
+  }
+  /* Add Document: one centred composition; the file and paste column, with class pack and Recent beside it. */
+  .add-doc {
+    max-width: 1080px;
+    margin-inline: auto;
+    container-type: inline-size;
+  }
+  @container (min-width: 820px) {
+    .add-cols {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      align-items: start;
+      gap: 48px;
+    }
+    .add-side > :first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
   }
   .list-row {
     width: 100%;
