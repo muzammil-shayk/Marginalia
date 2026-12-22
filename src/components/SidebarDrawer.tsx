@@ -1,5 +1,7 @@
 import React from 'react';
-import { X, BookOpen, PlusCircle, Settings, Feedback } from './icons';
+import { X, Feedback, Folder, FolderPlus, Search } from './icons';
+import { NAV, isCurrent, type NavItem } from './navItems';
+import type { Library } from '../hooks/useLibrary';
 import { openFeedback } from './Feedback';
 import { Screen, TransitionType } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
@@ -10,8 +12,11 @@ interface SidebarDrawerProps {
   onClose: () => void;
   onNavigate: (screen: Screen, transition?: TransitionType) => void;
   isDark?: boolean;
-  /** Marks the matching link as the selected tab; omit and no link is marked. */
-  currentScreen?: Screen;
+  currentScreen: Screen;
+  currentFolderId?: string | null;
+  onOpenFolder: (id: string) => void;
+  onOpenSearch: () => void;
+  library: Library;
 }
 
 export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
@@ -19,14 +24,28 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onClose,
   onNavigate,
   isDark = false,
-  currentScreen
+  currentScreen,
+  currentFolderId,
+  onOpenFolder,
+  onOpenSearch,
+  library
 }) => {
-  const link = (active: boolean) =>
-    `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[14px] font-medium transition-colors duration-150 ease-out text-left ${
-      active ? 'bg-nav-active text-nav-active-fg' : 'hover:bg-nav-hover hover:text-nav-active-fg'
-    }`;
-  // The selected tab's icon takes the pill's ink; the rest keep their gold.
-  const icon = (active: boolean) => `w-4 h-4 ${active ? '' : 'text-gold'}`;
+  const line = (key: string, Icon: React.ElementType, label: string, current: boolean, act: () => void) => (
+    <button
+      key={key}
+      type="button"
+      className="nav-item"
+      aria-current={current ? 'page' : undefined}
+      onClick={() => {
+        onClose();
+        act();
+      }}
+    >
+      <Icon />
+      <span>{label}</span>
+    </button>
+  );
+  const link = (item: NavItem) => line(item.screen, item.icon, item.label, isCurrent(item, currentScreen), () => onNavigate(item.screen, item.transition));
   return (
     <AnimatePresence>
       {isOpen && (
@@ -47,7 +66,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }}
-            className={`relative z-10 w-72 max-w-[80vw] h-full p-6 flex flex-col justify-between shadow-2xl border-r ${
+            className={`relative z-10 w-72 max-w-[80vw] h-full overflow-y-auto p-6 flex flex-col justify-between gap-6 shadow-2xl border-r ${
               isDark ? 'bg-night-1 border-stone-800 text-paper' : 'bg-paper border-stone-200 text-stone-900'
             }`}
           >
@@ -68,54 +87,18 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
           </div>
 
           {/* Navigation Links */}
-          <nav className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate('home', 'push_back');
-              }}
-              className={link(currentScreen === 'home' || currentScreen === 'reader')}
-            >
-              <BookOpen className={icon(currentScreen === 'home' || currentScreen === 'reader')} />
-              <span className="caps font-spine">My Collections</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate('upload', 'push');
-              }}
-              className={link(currentScreen === 'upload')}
-            >
-              <PlusCircle className={icon(currentScreen === 'upload')} />
-              <span className="caps font-spine">Add Document</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate('settings', 'push');
-              }}
-              className={link(currentScreen === 'settings')}
-            >
-              <Settings className={icon(currentScreen === 'settings')} />
-              <span className="caps font-spine">Settings</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                openFeedback();
-              }}
-              className={link(false)}
-            >
-              <Feedback className={icon(false)} />
-              <span className="caps font-spine">Send feedback</span>
-            </button>
+          <nav className="space-y-0.5 text-[14px]" aria-label="Main">
+            {link(NAV.home)}
+            {library.folders.map((f) =>
+              line(f.id, Folder, f.name, currentScreen === 'folder' && currentFolderId === f.id, () => onOpenFolder(f.id))
+            )}
+            {line('new-folder', FolderPlus, 'New folder…', false, () => library.setOverlay({ kind: 'newFolder' }))}
+            {link(NAV.tracker)}
+            {line('search', Search, 'Search', false, onOpenSearch)}
+            {link(NAV.upload)}
+            {link(NAV.settings)}
+            {link(NAV.help)}
+            {line('feedback', Feedback, 'Send feedback', false, openFeedback)}
           </nav>
         </div>
 

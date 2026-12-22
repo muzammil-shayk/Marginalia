@@ -109,7 +109,7 @@ export function hash(text: string): number {
 export type Look = ReturnType<typeof spineLook>;
 
 /** `k` scales the whole book with the stage (1 to MAX_SCALE), so a wide window gets bigger books. */
-export function spineLook(doc: StoredDocumentMeta, k = 1) {
+export function spineLook(doc: Pick<StoredDocumentMeta, 'id' | 'wordCount'>, k = 1) {
   const h = hash(doc.id);
   const cloth = CLOTHS[h % CLOTHS.length];
   // Thicker for longer books: about 34px for an essay, capped at 66px for a long novel.
@@ -122,11 +122,12 @@ export function spineLook(doc: StoredDocumentMeta, k = 1) {
 /* Books grow with the stage from 760px wide, up to 1.5x (then the shelf is about as wide as the desk
    below it), but never so far that a shelf which fits at 1x would start to scroll: `span` is the
    books' width at 1x, and they may take 90% of the row. 0.05 steps, so a window drag refits titles
-   a handful of times, not on every pixel. */
+   a handful of times, not on every pixel. In a short window the books stop growing while the whole
+   shelf still stands under the page's heading: about 372px of page is not books. */
 export const MAX_SCALE = 1.5;
-export function stageScale(stageWidth: number, rowPadding: number, span: number) {
+export function stageScale(stageWidth: number, rowPadding: number, span: number, windowHeight: number) {
   const fits = span > 0 ? (0.9 * (stageWidth - rowPadding)) / span : MAX_SCALE;
-  return Math.min(MAX_SCALE, Math.max(1, Math.floor(Math.min(stageWidth / 760, fits) * 20) / 20));
+  return Math.min(MAX_SCALE, Math.max(1, Math.floor(Math.min(stageWidth / 760, fits, (windowHeight - 372) / 306) * 20) / 20));
 }
 
 /** "N% completed", or nothing for a book never opened (`progressPercent` null). */

@@ -1,5 +1,5 @@
 /**
- * The tutorial deck at the foot of My Collections (GuideSection.tsx): one card per guide feature,
+ * The tutorial deck on the Help page (GuideSection.tsx): one card per guide feature,
  * stacked, the front card in the middle and the next ones tucked behind it on both sides.
  *
  * The deck has one continuous position, `pos` (a card index, fractional mid-swipe), and every

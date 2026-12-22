@@ -14,6 +14,12 @@ import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { DesktopNav } from './components/DesktopNav';
 import { HomeScreen } from './components/HomeScreen';
+import { TrackerScreen } from './components/TrackerScreen';
+import { HelpScreen } from './components/HelpScreen';
+import { LibraryOverlays } from './components/home/LibraryOverlays';
+import { Toast } from './components/ui/Toast';
+import { useLibrary } from './hooks/useLibrary';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { SettingsScreen } from './components/SettingsScreen';
 import { UploadDocumentScreen } from './components/UploadDocumentScreen';
 import { ReaderScreen } from './components/ReaderScreen';
@@ -100,6 +106,8 @@ export interface AnalysisDoc {
 
 interface SessionState {
   currentScreen: Screen;
+  /** The folder on screen, when that is 'folder'. */
+  folderId?: string | null;
   analysisDoc: AnalysisDoc;
   uploadedLibrary: LibraryDocument[];
   /** Sticky notes, keyed by document title, shared by the Reader and the Inspection Panel. */
@@ -162,6 +170,7 @@ export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>(
     savedSession?.currentScreen || 'home'
   );
+  const [folderId, setFolderId] = useState<string | null>(savedSession?.folderId ?? null);
   const [transitionType, setTransitionType] = useState<TransitionType>('push');
   /**
    * The first-run picture tour, shown on Home until it is finished or skipped, and again from
@@ -483,13 +492,12 @@ export default function App() {
    * on unmount so nothing is lost on the way out.
    */
   useEffect(() => {
-    const snapshot = { currentScreen, analysisDoc, uploadedLibrary, documentNotes, documentFormats };
+    const snapshot = { currentScreen, folderId, analysisDoc, uploadedLibrary, documentNotes, documentFormats };
     const timer = window.setTimeout(() => saveSession(snapshot), 400);
     return () => window.clearTimeout(timer);
-  }, [currentScreen, analysisDoc, uploadedLibrary, documentNotes, documentFormats]);
+  }, [currentScreen, folderId, analysisDoc, uploadedLibrary, documentNotes, documentFormats]);
 
   const isDark = settings.darkMode;
-  const hasActiveDocument = Boolean(analysisDoc.text?.trim());
 
   const navigate = useCallback((screen: Screen, transition: TransitionType = 'push') => {
     setTransitionType(transition);
@@ -513,6 +521,7 @@ export default function App() {
         docId
       };
       setDocumentLoadError(null);
+      if (docId) setSettings((prev) => ({ ...prev, lastOpenedId: docId }));
       setUploadedLibrary((prev) => [newDoc, ...prev.filter((d) => d.title !== title)]);
       setAnalysisDoc({ title, text, format, docId });
     },
@@ -546,10 +555,11 @@ export default function App() {
    * analyze even though the viewer renders the original file.
    */
   const handleOpenStoredDocument = useCallback(
-    async (meta: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump) => {
+    async (meta: StoredDocumentMeta, focus?: AnnotationFocus, jump?: ReaderJump, resume = false) => {
       const text = (await fetchDocumentText(meta.id)) || '';
       setDocumentLoadError(null);
-      setResumeAnnotating(false);
+      setResumeAnnotating(resume);
+      setSettings((prev) => ({ ...prev, lastOpenedId: meta.id }));
       setAnnotationFocus(focus ?? null);
       setReaderJump(jump ?? null);
       setAnalysisDoc({ title: meta.title, text, format: meta.format, docId: meta.id });
@@ -600,6 +610,72 @@ export default function App() {
     setAnalysisDoc((prev) => (prev.docId === id ? { ...prev, title } : prev));
   }, []);
 
+  const openFolder = useCallback(
+    (id: string) => {
+      setFolderId(id);
+      navigate('folder', 'push');
+    },
+    [navigate]
+  );
+  const library = useLibrary({
+    onBookDeleted: handleStoredDocumentDeleted,
+    onBookRenamed: handleStoredDocumentRenamed,
+    onFolderCreated: openFolder
+  });
+  const { refresh: refreshLibrary, status: libraryStatus, foldersFailed } = library;
+  const libraryScreen = currentScreen === 'home' || currentScreen === 'folder' || currentScreen === 'tracker';
+  // Read again on the way in (marks and progress change while reading), and after an import or a new
+  // document; not on the way out. The first read is for the sidebar too, whatever screen opens.
+  const readFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!libraryScreen && readFor.current === libraryRefreshToken) return;
+    readFor.current = libraryRefreshToken;
+    void refreshLibrary();
+  }, [refreshLibrary, libraryScreen, libraryRefreshToken]);
+  const folder = library.folders.find((f) => f.id === folderId);
+  // A folder that is gone (deleted, its making undone) leaves My Collections, not an empty page.
+  useEffect(() => {
+    if (currentScreen === 'folder' && !folder && (libraryStatus === 'error' || foldersFailed || libraryStatus === 'ready')) navigate('home', 'push_back');
+  }, [currentScreen, folder, libraryStatus, foldersFailed, navigate]);
+
+  /** The folder just left by its crumb: focus goes back to what opens it. */
+  const leftFolder = useRef<string | null>(null);
+  const closeFolder = () => {
+    leftFolder.current = folderId;
+    navigate('home', 'push_back');
+  };
+  // A screen that replaces the control that led to it takes the focus, so it never falls to the body.
+  // Not the first one: Tab starts at the top of the window at launch.
+  const launched = useRef(false);
+  const screenRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const back = leftFolder.current;
+    leftFolder.current = null;
+    if (launched.current && document.activeElement === document.body) {
+      (el.querySelector<HTMLElement>(`[data-opens="${back}"]`) ?? el.querySelector<HTMLElement>('main.screen'))?.focus({ preventScroll: true });
+    }
+    launched.current = true;
+  }, []);
+
+  /** Icons only: in a narrow window and while reading, until the reader has chosen for themselves. */
+  const wideWindow = useMediaQuery('(min-width: 1080px)');
+  const rail = settings.sidebarCollapsed ?? (!wideWindow || readingScreen);
+  const workspaceSettings = useMemo(() => ({ ...settings, sidebarCollapsed: rail }), [settings, rail]);
+
+  /** Back to where the reader stopped: in the open document if it is this one, else by opening it. */
+  const resumeReading = (doc: StoredDocumentMeta | null) => {
+    if (doc && (doc.id !== analysisDoc.docId || !analysisDoc.text)) {
+      void handleOpenStoredDocument(doc, undefined, undefined, true);
+      return;
+    }
+    setResumeAnnotating(true);
+    setAnnotationFocus(null);
+    setReaderJump(null);
+    // Text documents (TXT, EPUB, DOCX, pasted custom text) resume in the
+    // reader, which carries the same annotation tools; PDFs in the workspace.
+    navigate(isAnnotatableFormat(analysisDoc.format) ? 'workspace' : 'reader', 'push');
+  };
+
   const getTransitionVariants = () => {
     switch (transitionType) {
       case 'push':
@@ -646,11 +722,12 @@ export default function App() {
       {/* Desktop Sidebar Navigation (hidden on mobile, and in focus mode) */}
       {!focusOn && <DesktopNav
         currentScreen={currentScreen}
+        currentFolderId={folderId}
         onNavigate={navigate}
-        isDark={isDark}
-        hasActiveDocument={hasActiveDocument}
-        collapsed={Boolean(settings.sidebarCollapsed)}
-        onToggleCollapsed={() => setSettings((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }))}
+        onOpenFolder={openFolder}
+        library={library}
+        rail={rail}
+        onToggleRail={() => setSettings((prev) => ({ ...prev, sidebarCollapsed: !rail }))}
         onOpenSearch={() => setIsSearchOpen(true)}
       />}
 
@@ -672,7 +749,21 @@ export default function App() {
           onNavigate={navigate}
           isDark={isDark}
           currentScreen={currentScreen}
+          currentFolderId={folderId}
+          onOpenFolder={openFolder}
+          onOpenSearch={() => setIsSearchOpen(true)}
+          library={library}
         />
+
+        <LibraryOverlays
+          library={library}
+          onRead={(doc) => void handleOpenStoredDocument(doc)}
+          onShowOnDesk={(id) => {
+            library.setView('shelf');
+            library.setDeskRequest(id);
+          }}
+        />
+        <Toast message={library.toast} undoKey={!readingScreen} onClose={() => library.setToast(null)} />
 
         {/* What's New changelog dialog, opened on first launch after update or from Settings */}
         <ChangelogModal
@@ -708,8 +799,8 @@ export default function App() {
           }}
           isDark={isDark}
           onShowGuide={() => {
-            navigate('home', 'push_back');
-            // Once Home has mounted, and the dialog has gone, so focus and scrolling land on the page.
+            navigate('help', 'push');
+            // Once Help has mounted, and the dialog has gone, so focus and scrolling land on the page.
             window.setTimeout(showGuide, 450);
           }}
         />
@@ -729,7 +820,7 @@ export default function App() {
               documentTitle={analysisDoc.title}
               resumeReading={resumeAnnotating}
               focus={annotationFocus ?? undefined}
-              settings={settings}
+              settings={workspaceSettings}
               isDark={isDark}
               onNavigate={navigate}
               focusMode={focusOn}
@@ -799,7 +890,8 @@ export default function App() {
             <div className="flex-1 flex flex-col">
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={currentScreen}
+                  ref={screenRef}
+                  key={currentScreen === 'folder' ? `folder-${folderId}` : currentScreen}
                   initial={variants.initial}
                   animate={variants.animate}
                   exit={variants.exit}
@@ -807,31 +899,31 @@ export default function App() {
                   className="flex-1 flex flex-col"
                 >
                   <ErrorBoundary onGoHome={() => navigate('home', 'push_back')}>
-                    {currentScreen === 'home' && (
+                    {(currentScreen === 'home' || (currentScreen === 'folder' && folder)) && (
                       <HomeScreen
-                        onNavigate={navigate}
-                        isDark={isDark}
+                        library={library}
+                        folder={currentScreen === 'folder' ? folder : undefined}
                         settings={settings}
-                        onUpdateSettings={setSettings}
-                        activeDocument={analysisDoc.text ? analysisDoc : null}
-                        uploadedLibrary={uploadedLibrary}
-                        onSelectDocumentForAnalysis={handleSelectDocumentForAnalysis}
-                        onOpenLibraryDocument={handleOpenLibraryDocument}
-                        onOpenStoredDocument={handleOpenStoredDocument}
-                        onContinueAnnotating={() => {
-                          setResumeAnnotating(true);
-                          setAnnotationFocus(null);
-                          // Text documents (TXT, EPUB, DOCX, pasted custom text) resume in the
-                          // reader, which carries the same annotation tools; PDFs in the workspace.
-                          navigate(isAnnotatableFormat(analysisDoc.format) ? 'workspace' : 'reader', 'push');
-                        }}
-                        canAnnotateActive={Boolean(analysisDoc.docId || analysisDoc.text?.trim())}
-                        onDocumentDeleted={handleStoredDocumentDeleted}
-                        onDocumentRenamed={handleStoredDocumentRenamed}
-                        refreshToken={libraryRefreshToken}
+                        activeDocument={analysisDoc}
+                        onNavigate={navigate}
+                        onOpenFolder={openFolder}
+                        onCloseFolder={closeFolder}
+                        onOpenDocument={handleOpenStoredDocument}
+                        onResume={resumeReading}
+                      />
+                    )}
+
+                    {currentScreen === 'tracker' && (
+                      <TrackerScreen
+                        library={library}
+                        settings={settings}
+                        onNavigate={navigate}
+                        onOpenDocument={handleOpenStoredDocument}
                         onOpenMotifTracer={() => setMotifOpen(true)}
                       />
                     )}
+
+                    {currentScreen === 'help' && <HelpScreen isDark={isDark} />}
 
                     {currentScreen === 'settings' && (
                       <SettingsScreen
@@ -874,7 +966,6 @@ export default function App() {
             currentScreen={currentScreen}
             onNavigate={navigate}
             isDark={isDark}
-            hasActiveDocument={hasActiveDocument}
           />
         )}
       </div>
@@ -886,8 +977,14 @@ export default function App() {
         isDark={isDark}
         onOpenDocument={handleOpenStoredDocument}
         activeDocumentId={analysisDoc.docId}
-        onDocumentDeleted={handleStoredDocumentDeleted}
-        onDocumentRenamed={handleStoredDocumentRenamed}
+        onDocumentDeleted={(id) => {
+          handleStoredDocumentDeleted(id);
+          void refreshLibrary();
+        }}
+        onDocumentRenamed={(id, title) => {
+          handleStoredDocumentRenamed(id, title);
+          void refreshLibrary();
+        }}
         refreshToken={libraryRefreshToken}
       />
     </div>

@@ -21,11 +21,13 @@ import { placePanel } from './pdf/panelPlacement';
  * side, and below the trigger when there is no room above (`placePanel`). Measured before paint,
  * so a tooltip near an edge is never seen hanging off it first.
  */
-export const HoverTooltip: React.FC<{ label: string; children: React.ReactNode; className?: string }> = ({
-  label,
-  children,
-  className = ''
-}) => {
+export const HoverTooltip: React.FC<{
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  /** Beside the trigger rather than above it, and on keyboard focus too: for icons that stand in a column. */
+  side?: 'right';
+}> = ({ label, children, className = '', side }) => {
   const ref = React.useRef<HTMLSpanElement>(null);
   const tipRef = React.useRef<HTMLSpanElement>(null);
   const [trigger, setTrigger] = React.useState<DOMRect | null>(null);
@@ -35,6 +37,7 @@ export const HoverTooltip: React.FC<{ label: string; children: React.ReactNode; 
     const tip = tipRef.current;
     if (!trigger || !tip) return setAt(null);
     const { width, height } = tip.getBoundingClientRect();
+    if (side) return setAt({ left: trigger.right + 6, top: trigger.top + (trigger.height - height) / 2 });
     const { left, top } = placePanel({
       anchor: { left: trigger.left + trigger.width / 2 - width / 2, top: trigger.top, bottom: trigger.bottom },
       width,
@@ -44,7 +47,7 @@ export const HoverTooltip: React.FC<{ label: string; children: React.ReactNode; 
       gap: 6
     });
     setAt({ left, top });
-  }, [trigger, label]);
+  }, [trigger, label, side]);
 
   return (
     <span
@@ -56,6 +59,8 @@ export const HoverTooltip: React.FC<{ label: string; children: React.ReactNode; 
       // bar under a still pointer, so no mouseleave would ever come to close it otherwise.
       onPointerDownCapture={() => setTrigger(null)}
       onKeyDownCapture={() => setTrigger(null)}
+      onFocus={side && (() => document.documentElement.dataset.input === 'keyboard' && setTrigger(ref.current?.getBoundingClientRect() ?? null))}
+      onBlur={side && (() => setTrigger(null))}
     >
       {children}
       {trigger &&
@@ -64,7 +69,9 @@ export const HoverTooltip: React.FC<{ label: string; children: React.ReactNode; 
             ref={tipRef}
             role="tooltip"
             style={{ left: at?.left ?? 0, top: at?.top ?? 0, visibility: at ? 'visible' : 'hidden' }}
-            className="pointer-events-none fixed z-[70] max-w-[calc(100vw-16px)] whitespace-nowrap rounded-md bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-lg dark:bg-white dark:text-stone-900"
+            className={`pointer-events-none fixed z-[70] max-w-[calc(100vw-16px)] whitespace-nowrap rounded-md bg-stone-900 font-medium text-white shadow-lg dark:bg-white dark:text-stone-900 ${
+              side ? 'px-2 py-1 text-[12.5px]' : 'px-1.5 py-0.5 text-[10px]'
+            }`}
           >
             {label}
           </span>,

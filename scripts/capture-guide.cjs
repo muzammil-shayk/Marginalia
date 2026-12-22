@@ -535,7 +535,7 @@ async function main() {
         steps: [
           { action: 'hover', target: `__q('.shelf-spine[aria-label^="Night Songs"]')` },
           { action: 'click', target: `__q('.shelf-spine[aria-label^="Night Songs"]')`, after: wait(1600) },
-          { action: 'click', target: `__q('.shelf-primary')`, after: wait(2200) }
+          { action: 'click', target: `__q('#shelf-desk button', 'Read')`, after: wait(2200) }
         ]
       },
       reader: {
@@ -622,11 +622,11 @@ async function main() {
           { action: 'click', target: menu('button[aria-label="Mark as a terminology term"]'), letGo },
           {
             action: 'click',
-            target: `__q('#desktop-sidebar-nav button', 'My Collections')`,
-            after: `${wait(1200)}; document.querySelector('[aria-label="My Margins Tracker views"]').closest('section').scrollIntoView({ block: 'start', behavior: 'instant' }); window.scrollBy(0, -16)`
+            target: `__q('#desktop-sidebar-nav nav button', 'My Margins Tracker')`,
+            after: wait(1200)
           },
-          { action: 'click', target: `__q('#studio-tab-terminology')` },
-          { action: 'click', target: `__q('button[aria-label="Show marks in On Marginalia"]')` }
+          { action: 'click', target: `__q('nav[aria-label="Themes"] button', 'Terminologies')`, after: wait(600) },
+          { action: 'hover', target: `__q('.mark-row', 'commonplace books')` }
         ]
       },
       ocr: {
@@ -717,13 +717,13 @@ async function main() {
         ]
       },
       tracker: {
-        setup: home('home', '[aria-label="My Margins Tracker views"]'),
+        setup: home('tracker', 'nav[aria-label="Themes"]'),
         steps: [
-          { action: 'hover', target: `__q('#studio-tab-themes')` },
-          { action: 'click', target: `__q('#studio-tab-themes')` },
-          { action: 'click', target: `__q('button[aria-label="Show marks in Night Songs"]')` },
-          { action: 'click', target: `__q('#studio-tab-terminology')` },
-          { action: 'click', target: `__q('button[aria-label="Show marks in On Marginalia"]')` }
+          { action: 'hover', target: `__q('nav[aria-label="Themes"] button', 'Questions')` },
+          { action: 'click', target: `__q('nav[aria-label="Themes"] button', 'Questions')`, after: wait(600) },
+          { action: 'hover', target: `__q('.mark-row')` },
+          { action: 'click', target: `__q('nav[aria-label="Themes"] button', 'Terminologies')`, after: wait(600) },
+          { action: 'hover', target: `__q('.mark-row')` }
         ]
       },
       search: {
@@ -748,7 +748,7 @@ async function main() {
         ]
       },
       motif: {
-        setup: home(),
+        setup: home('tracker'),
         steps: [
           { action: 'hover', target: `__see(__q('button', 'Trace a motif'))` },
           { action: 'click', target: `__see(__q('button', 'Trace a motif'))` },

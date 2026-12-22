@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { stageScale } from './shelf/shelfLook';
 
 const ctx = {
   font: '600 10px serif',
@@ -90,4 +91,11 @@ test('page one keeps a verbatim poem’s line breaks and stanza gaps; prose is o
     'We slowly drove – He knew no haste'
   ]);
   assert.deepEqual(pageParagraphs('   \n\n', 'verbatim'), []);
+});
+
+test('books grow with the stage, but not past a short window or into scrolling', () => {
+  assert.equal(stageScale(1520, 88, 400, 1100), 1.5);
+  assert.equal(stageScale(1520, 88, 400, 700), 1.05);
+  assert.equal(stageScale(1520, 88, 1200, 1100), 1.05);
+  assert.equal(stageScale(700, 88, 400, 500), 1);
 });

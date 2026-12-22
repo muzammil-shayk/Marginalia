@@ -1,378 +1,336 @@
 /**
- * Marginalia — Curated Library & Knowledge Atelier
- *
- * A complete redesign embodying editorial minimalism, tactile physical interactions,
- * and high-density knowledge synthesis:
- * - "On the Desk" spotlight: physical-feeling active reading volume.
- * - "My Margins Tracker": interactive bento hub replacing repetitive stacked accordions
- *   with a unified Thematic Atlas and Terminologies.
- * - "My Readings" bookshelf: dual view modes (Bookshelf & Compact Bibliography),
- *   format filters, search with keyboard shortcut (/), and refined typography.
+ * My Collections, and one folder of it: the same bar (search, format, sort, shelf or list) over the
+ * same books. My Collections adds the book to continue; a folder adds what can be done to it.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, BookOpen, Pencil } from './icons';
-import { GuideSection } from './GuideSection';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Books, ChevronDown, List, Plus, Search } from './icons';
 import { AnnotationFocus, Screen, TransitionType, UserSettings } from '../types';
-import { initialSettings } from '../data/mockData';
-import {
-  StoredDocumentMeta,
-  deleteStoredDocument,
-  listStoredDocuments,
-  renameStoredDocument
-} from '../utils/documentStorage';
-import { ErrorDialog } from './ErrorDialog';
-import { MarginsTracker } from './home/MarginsTracker';
-import { ReadingsShelf } from './home/ReadingsShelf';
+import type { Library } from '../hooks/useLibrary';
+import type { DocumentFolder, StoredDocumentMeta } from '../utils/documentStorage';
+import { continueDocument, filterDocuments, shelfGroups, type LibraryFormat, type LibrarySort } from '../utils/library';
+import { plural } from '../utils/plural';
+import { Bookshelf } from './Bookshelf';
+import { HoverTooltip } from './HoverTooltip';
+import { ContinueReading } from './home/ContinueReading';
+import { LibraryTable } from './home/LibraryTable';
+import { isTypingTarget } from './pdf/workspaceKeys';
+import { InlineName } from './ui/InlineName';
 
 interface HomeScreenProps {
-  onNavigate: (screen: Screen, transition?: TransitionType) => void;
-  isDark?: boolean;
+  library: Library;
+  /** The folder shown; without one, the whole library. */
+  folder?: DocumentFolder;
   settings: UserSettings;
-  onUpdateSettings?: (updater: (prev: UserSettings) => UserSettings) => void;
-  activeDocument?: { title: string; text: string } | null;
-  uploadedLibrary?: Array<{
-    id: string;
-    title: string;
-    text?: string;
-    date: string;
-    wordCount: number;
-    format?: string;
-    docId?: string;
-  }>;
-  onSelectDocumentForAnalysis?: (title: string, text: string, format?: string, docId?: string) => void;
-  onOpenLibraryDocument?: (doc: {
-    id: string;
-    title: string;
-    text?: string;
-    date: string;
-    wordCount: number;
-    format?: string;
-    docId?: string;
-  }) => void;
-  onOpenStoredDocument?: (meta: StoredDocumentMeta, focus?: AnnotationFocus) => void;
-  onContinueAnnotating?: () => void;
-  canAnnotateActive?: boolean;
-  onDocumentDeleted?: (id: string) => void;
-  onDocumentRenamed?: (id: string, title: string) => void;
-  refreshToken?: number;
-  /** Opens the motif tracer (across every document). */
-  onOpenMotifTracer?: () => void;
+  /** The document this session has open, if any. */
+  activeDocument: { title: string; text: string; docId?: string };
+  onNavigate: (screen: Screen, transition?: TransitionType) => void;
+  onOpenFolder: (id: string) => void;
+  /** Leaves the folder by its crumb, for My Collections. */
+  onCloseFolder: () => void;
+  onOpenDocument: (doc: StoredDocumentMeta, focus?: AnnotationFocus) => void;
+  /** Goes back to where the reader stopped; without a book, to the open text that was never saved. */
+  onResume: (doc: StoredDocumentMeta | null) => void;
 }
 
-
-export const HomeScreen: React.FC<HomeScreenProps> = ({
-  onNavigate,
-  isDark = false,
-  settings,
-  onUpdateSettings,
-  activeDocument = null,
-  onOpenStoredDocument,
-  onContinueAnnotating,
-  canAnnotateActive = false,
-  onDocumentDeleted,
-  onDocumentRenamed,
-  refreshToken = 0,
-  onOpenMotifTracer
-}) => {
-  const hasActiveDoc = Boolean(activeDocument?.text?.trim());
-
-  const [stored, setStored] = useState<StoredDocumentMeta[]>([]);
-  const [isLoadingLibrary, setIsLoadingLibrary] = useState(true);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-
-  // Search & Filtering
+export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, settings, activeDocument, onNavigate, onOpenFolder, onCloseFolder, onOpenDocument, onResume }) => {
+  const { status, docs, folders, foldersFailed, view, setView, sort, setSort } = library;
   const [query, setQuery] = useState('');
-  const [formatFilter, setFormatFilter] = useState<'all' | 'pdf' | 'epub' | 'docx' | 'txt'>('all');
-  const [sortOrder, setSortOrder] = useState<'recent' | 'title' | 'marks' | 'words'>('recent');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [format, setFormat] = useState<LibraryFormat>('all');
+  /** The folder's name is a field. */
+  const [renaming, setRenaming] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  // My Margins Tracker tabs: overview (bento), themes, terminology
-  const [studioTab, setStudioTab] = useState<'overview' | 'themes' | 'terminology'>('overview');
-  /**
-   * Which way the last tab change moved along the strip, so the incoming panel enters from the
-   * side it came from. Direction is the only thing that makes a tab transition mean anything: a
-   * panel that always slides in from the same edge is decoration.
-   */
-  const [studioDirection, setStudioDirection] = useState<1 | -1>(1);
-  const STUDIO_TABS = ['overview', 'themes', 'terminology'] as const;
-  const goToStudioTab = useCallback(
-    (next: (typeof STUDIO_TABS)[number]) => {
-      setStudioDirection(
-        STUDIO_TABS.indexOf(next) >= STUDIO_TABS.indexOf(studioTab) ? 1 : -1
-      );
-      setStudioTab(next);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [studioTab]
-  );
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  // Studio collapse state
-  const isStudioCollapsed = Boolean(settings.collapsedHomeSections?.studio);
-  const toggleStudioCollapsed = useCallback(() => {
-    onUpdateSettings?.((prev) => ({
-      ...prev,
-      collapsedHomeSections: {
-        ...prev.collapsedHomeSections,
-        studio: !prev.collapsedHomeSections?.studio
-      }
-    }));
-  }, [onUpdateSettings]);
-
-  // Global keyboard shortcut '/' to focus search, and 'Escape' to clear
+  // "/" goes to the search box from anywhere on the page.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const activeTag = document.activeElement?.tagName.toLowerCase();
-      if (e.key === '/' && activeTag !== 'input' && activeTag !== 'textarea') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
-        setQuery('');
-        searchInputRef.current?.blur();
-      }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      searchRef.current?.focus();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const refreshLibrary = useCallback(async () => {
-    setIsLoadingLibrary(true);
-    setStored(await listStoredDocuments());
-    setIsLoadingLibrary(false);
-  }, []);
-
+  // A control that vanished under the reader's focus (the last book deleted, a notice answered) leaves it
+  // on the page, unless the shelf or the list has already passed it on.
+  const mainRef = useRef<HTMLElement>(null);
+  const touched = useRef(false);
   useEffect(() => {
-    void refreshLibrary();
-  }, [refreshLibrary, refreshToken]);
+    if (touched.current && document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });
+  });
 
-  const commitRename = async (id: string, title: string) => {
-    setBusyId(id);
-    const updated = await renameStoredDocument(id, title);
-    if (updated) {
-      setStored((prev) => prev.map((d) => (d.id === id ? updated : d)));
-      onDocumentRenamed?.(id, updated.title);
-    } else {
-      setFailure('Could not rename that document. Its name on disk is unchanged.');
-    }
-    setBusyId(null);
-  };
+  const here = useMemo(() => (folder ? docs.filter((d) => d.folderId === folder.id) : docs), [docs, folder]);
+  const visible = useMemo(() => filterDocuments(here, { query, format, sort }), [here, query, format, sort]);
+  const groups = useMemo(() => (folder ? [{ folder: null, docs: visible }] : shelfGroups(visible, folders)), [visible, folder, folders]);
 
-  const commitDelete = async (id: string) => {
-    setBusyId(id);
-    const deleted = await deleteStoredDocument(id);
-    if (deleted) {
-      setStored((prev) => prev.filter((d) => d.id !== id));
-      onDocumentDeleted?.(id);
-    } else {
-      setFailure('Could not delete that document. It is still in My Collections.');
-    }
-    setBusyId(null);
-    setConfirmingDeleteId(null);
-    return deleted;
-  };
+  // Text that was never saved has no book of its own to continue.
+  const unsaved = !activeDocument.docId && Boolean(activeDocument.text.trim());
+  const last = unsaved ? null : continueDocument(docs, activeDocument.docId || settings.lastOpenedId);
 
-  // Metrics
-  /**
-   * Every mark in the library. Also what the My Margins Tracker badge counts.
-   *
-   * That badge used to add Key Concepts marks, terminology marks and AI themes together, which
-   * counted marks under Questions and Metaphors not at all, counted a mark that is also a term
-   * twice, and treated a machine's themes as though they were the reader's own marks. It read 9
-   * for a library holding 5 marks.
-   */
-  const totalMarks = useMemo(() => stored.reduce((sum, d) => sum + (d.annotationCount || 0), 0), [stored]);
+  const resumable = !folder && status === 'ready' && (unsaved || Boolean(last));
 
-  // Themes
-  /**
-   * The theme the Atlas card is about.
-   *
-   * Matched by name so the split survives a reader who reorders their themes — but Settings lets
-   * that name be edited, and this card links straight to Settings to do it. Renaming it used to
-   * empty the card: the marks were all still there, they simply stopped being counted. Falling
-   * back to the first theme keeps the card about something real whatever it is called.
-   */
-  const keyConceptsTheme = useMemo(
-    () =>
-      settings.activeThemes.find((t) => t.name.trim().toLowerCase() === 'key concepts') ??
-      settings.activeThemes[0],
-    [settings.activeThemes]
-  );
-  const otherThemes = useMemo(
-    () => settings.activeThemes.filter((t) => t.id !== keyConceptsTheme?.id),
-    [settings.activeThemes, keyConceptsTheme]
-  );
-
-  const booksByTheme = useMemo(() => {
-    const map = new Map<string, StoredDocumentMeta[]>();
-    for (const theme of settings.activeThemes) {
-      map.set(theme.id, stored.filter((d) => d.themeIds?.includes(theme.id)));
-    }
-    return map;
-  }, [settings.activeThemes, stored]);
-
-  // Terminologies
-  const documentsWithTerminology = useMemo(
-    () => stored.filter((d) => (d.terminologyCount ?? 0) > 0),
-    [stored]
-  );
-  const terminologyMarks = useMemo(
-    () => documentsWithTerminology.reduce((total, d) => total + d.terminologyCount, 0),
-    [documentsWithTerminology]
-  );
-
-  // Filter and sort visible documents
-  const visible = useMemo(() => {
-    let list = stored;
-    const needle = query.trim().toLowerCase();
-
-    if (needle) {
-      list = list.filter(
-        (d) => d.title.toLowerCase().includes(needle) || d.format.toLowerCase().includes(needle)
-      );
-    }
-
-    if (formatFilter !== 'all') {
-      list = list.filter((d) => d.format.toLowerCase() === formatFilter);
-    }
-
-    return [...list].sort((a, b) => {
-      if (sortOrder === 'recent') {
-        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-      }
-      if (sortOrder === 'title') {
-        return a.title.localeCompare(b.title);
-      }
-      if (sortOrder === 'marks') {
-        return (b.annotationCount || 0) - (a.annotationCount || 0);
-      }
-      if (sortOrder === 'words') {
-        return (b.wordCount || 0) - (a.wordCount || 0);
-      }
-      return 0;
-    });
-  }, [stored, query, formatFilter, sortOrder]);
-
-  const themesAreUntouched = useMemo(() => {
-    const defaults = initialSettings.activeThemes;
-    if (settings.activeThemes.length !== defaults.length) return false;
-    return settings.activeThemes.every((t, i) => {
-      const d = defaults[i];
-      return d && t.id === d.id && t.name === d.name && t.color === d.color;
-    });
-  }, [settings.activeThemes]);
-
-  const goToThemeSettings = () => {
-    onNavigate('settings', 'push');
-    window.setTimeout(() => {
-      document.getElementById('settings-active-themes-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 350);
-  };
-
-  const keyConceptsBooks = keyConceptsTheme ? booksByTheme.get(keyConceptsTheme.id) ?? [] : [];
-  const keyConceptMarks = keyConceptsBooks.reduce(
-    (total, doc) => total + (doc.themeCounts?.[keyConceptsTheme!.id] ?? 0),
-    0
-  );
-
-
+  const empty = status === 'ready' && docs.length === 0;
+  const place = folder ? 'Search this folder' : 'Search my readings';
 
   return (
-    <main className="flex-1 w-full max-w-360 mx-auto px-5 md:px-8 lg:px-10 py-6 md:py-8 pb-28 md:pb-12">
-      <ErrorDialog open={Boolean(failure)} message={failure ?? ''} onClose={() => setFailure(null)} />
-
-      {/* ── MASTHEAD & TELEMETRY STRIP ──────────────────────────────────── */}
-      <header className="app-drag flex flex-col gap-5 mb-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-widest font-spine font-medium text-gold">
-                Personal Atelier for Margins
-              </span>
-              <span className="text-stone-300 dark:text-stone-700">/</span>
-              <span className="text-[11px] font-spine text-muted">
-                Offline & Local
-              </span>
-            </div>
-            <h1 className="title-hand title-hand-rule text-[44px] md:text-[52px] text-stone-900 dark:text-stone-100 mt-1">
-              My Collections
-            </h1>
+    <main ref={mainRef} className={`screen ${folder ? '' : 'is-home'}`} tabIndex={-1} onFocus={() => (touched.current = true)}>
+      {folder && (
+        <button type="button" className="crumb" onClick={onCloseFolder}>
+          <ArrowLeft />
+          My Collections
+        </button>
+      )}
+      <header className={`app-drag home-top ${folder || resumable ? '' : 'mb-5'}`}>
+        {folder ? (
+          <FolderTitle folder={folder} library={library} renaming={renaming} onDone={() => setRenaming(false)} />
+        ) : (
+          <div className="home-title">
+            <h1 className="title-hand">My Collections</h1>
+            <p>Personal Atelier for Margins</p>
           </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigate('upload', 'push')}
-              className="group flex items-center gap-2 px-4 py-2 rounded-full caps bg-accent hover:bg-accent-hover active:scale-[0.98] text-on-accent text-[13px] font-medium shadow-xs transition-all duration-150 cursor-pointer"
-            >
-              <Upload className="w-4 h-4 transition-transform group-hover:-translate-y-0.5" />
-              <span>Add Document</span>
+        )}
+        {!empty && status !== 'error' && (
+          <div className={`home-bar ${status === 'loading' ? 'invisible' : ''}`}>
+            <div className="search-field">
+              <Search />
+              <input
+                ref={searchRef}
+                id="library-search"
+                className="field"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return;
+                  if (query) setQuery('');
+                  else e.currentTarget.blur();
+                }}
+                placeholder={place}
+                aria-label={place}
+                aria-keyshortcuts="/"
+                autoComplete="off"
+              />
+              {!query && <kbd aria-hidden="true">/</kbd>}
+            </div>
+            <span className="pick">
+              <select value={format} onChange={(e) => setFormat(e.target.value as LibraryFormat)} aria-label="Format">
+                <option value="all">All formats</option>
+                <option value="pdf">PDF</option>
+                <option value="epub">EPUB</option>
+                <option value="docx">DOCX</option>
+                <option value="txt">TXT</option>
+              </select>
+              <ChevronDown />
+            </span>
+            <span className="pick">
+              <select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)} aria-label="Sort by">
+                <option value="recent">Recent</option>
+                <option value="title">Title</option>
+                <option value="marks">Most marks</option>
+                <option value="words">Longest</option>
+              </select>
+              <ChevronDown />
+            </span>
+            <ViewSwitch view={view} onChange={setView} />
+            <button type="button" className="btn primary" onClick={() => onNavigate('upload', 'push')}>
+              <Plus />
+              Add Document
             </button>
           </div>
-        </div>
-
+        )}
       </header>
 
-      {/* ── "ON THE DESK" (CURRENTLY READING SPOTLIGHT) ────────────────── */}
-      {hasActiveDoc && (
-        <motion.section
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
-          className={`relative mb-8 rounded-2xl border p-5 md:p-6 overflow-hidden ${
-            isDark
-              ? 'bg-linear-to-br from-[#1c221e] to-[#151917] border-stone-800'
-              : 'bg-linear-to-br from-[#f6f5f0] to-[#eceae2] border-stone-300/70'
-          }`}
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="flex items-start md:items-center gap-4 min-w-0">
-              {/* Miniature desk volume */}
-              <div className="relative w-12 h-16 md:w-14 md:h-18 rounded-md shrink-0 shadow-sm border border-black/10 overflow-hidden bg-accent flex items-center justify-center">
-                <BookOpen className="w-6 h-6 text-on-accent" />
-              </div>
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-spine font-semibold tracking-wider uppercase bg-gold/10 dark:bg-gold/15 text-gold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-gold animate-pulse" />
-                    On The Desk
-                  </span>
-                </div>
-                <h2 className="title-hand text-[26px] md:text-[31px] text-stone-900 dark:text-stone-50 truncate mt-1">
-                  {activeDocument!.title || 'Uploaded Document'}
-                </h2>
-                <p className="text-[12px] text-muted mt-0.5">
-                  Pick up right where you left off in your reading workspace.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onContinueAnnotating?.()}
-                disabled={!canAnnotateActive}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-full caps bg-accent hover:bg-accent-hover active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-on-accent text-[13px] font-medium shadow-xs transition-all cursor-pointer"
-              >
-                <Pencil className="w-4 h-4" />
-                <span>Resume Reading</span>
-              </button>
-            </div>
-          </div>
-        </motion.section>
+      {folder && (
+        <div className="folder-line">
+          <span>{plural(here.length, 'book')}</span>
+          <button type="button" className="btn plain small" onClick={() => library.setOverlay({ kind: 'folderBooks', folderId: folder.id })}>
+            <Plus />
+            Add books
+          </button>
+          <button type="button" className="btn plain small" onClick={() => setRenaming(true)}>
+            Rename
+          </button>
+          <button
+            type="button"
+            className="btn plain small"
+            title="Its books go back to the open shelf"
+            onClick={() => {
+              onNavigate('home', 'push_back');
+              void library.deleteFolder(folder.id);
+            }}
+          >
+            Delete folder
+          </button>
+        </div>
       )}
 
-      <ReadingsShelf busyId={busyId} commitDelete={commitDelete} commitRename={commitRename} confirmingDeleteId={confirmingDeleteId} formatFilter={formatFilter} isDark={isDark} isLoadingLibrary={isLoadingLibrary} onNavigate={onNavigate} onOpenStoredDocument={onOpenStoredDocument} query={query} searchInputRef={searchInputRef} setConfirmingDeleteId={setConfirmingDeleteId} setFormatFilter={setFormatFilter} setQuery={setQuery} setSortOrder={setSortOrder} setViewMode={setViewMode} settings={settings} sortOrder={sortOrder} stored={stored} viewMode={viewMode} visible={visible} />
+      {resumable && (
+        <ContinueReading doc={last} title={last?.title ?? (activeDocument.title || 'Untitled Document')} onResume={() => onResume(last)} />
+      )}
 
-      <MarginsTracker booksByTheme={booksByTheme} documentsWithTerminology={documentsWithTerminology} goToStudioTab={goToStudioTab} goToThemeSettings={goToThemeSettings} isDark={isDark} isStudioCollapsed={isStudioCollapsed} keyConceptMarks={keyConceptMarks} keyConceptsBooks={keyConceptsBooks} keyConceptsTheme={keyConceptsTheme} onOpenMotifTracer={onOpenMotifTracer} onOpenStoredDocument={onOpenStoredDocument} settings={settings} studioDirection={studioDirection} studioTab={studioTab} terminologyMarks={terminologyMarks} themesAreUntouched={themesAreUntouched} toggleStudioCollapsed={toggleStudioCollapsed} totalMarks={totalMarks} />
+      {!folder && foldersFailed && status === 'ready' && !empty && (
+        <p className="notice" role="status">
+          Your folders could not be read, so every book stands on the open shelf for now.
+          <button type="button" className="btn small" onClick={() => void library.refresh()}>
+            Try again
+          </button>
+        </p>
+      )}
 
-      {/* How each feature works, from real screenshots; the first-launch tour links here. */}
-      <GuideSection isDark={isDark} />
+      {status === 'loading' ? (
+        <BareShelf>
+          <p className="shelf-wait" role="status">
+            Getting your books…
+          </p>
+        </BareShelf>
+      ) : status === 'error' ? (
+        <div className="none" role="alert">
+          <p>Your library could not be read. Your documents are still on this computer.</p>
+          <button type="button" className="btn" onClick={() => void library.refresh()}>
+            Try again
+          </button>
+        </div>
+      ) : empty ? (
+        <BareShelf>
+          <h2 className="title-hand">Your shelf is empty</h2>
+          <p>Add a PDF, EPUB, DOCX or text file. It stays on this computer.</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn primary" onClick={() => onNavigate('upload', 'push')}>
+              <Plus />
+              Add Document
+            </button>
+            <button type="button" className="btn" onClick={() => onNavigate('help', 'push')}>
+              See how it works
+            </button>
+          </div>
+        </BareShelf>
+      ) : here.length === 0 ? (
+        <div className="none">
+          <p>No books in this folder yet. Add several at once here, or drag them onto its name in the sidebar.</p>
+          <button type="button" className="btn" onClick={() => library.setOverlay({ kind: 'folderBooks', folderId: folder!.id })}>
+            Add books
+          </button>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="none">
+          <p role="status">No books match your search and filters.</p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setQuery('');
+              setFormat('all');
+              searchRef.current?.focus();
+            }}
+          >
+            Clear search and filters
+          </button>
+        </div>
+      ) : view === 'shelf' ? (
+        <Bookshelf
+          title={folder ? undefined : 'My Readings'}
+          groups={groups}
+          byMonth={!folder && sort === 'recent'}
+          settings={settings}
+          library={library}
+          onOpen={onOpenDocument}
+          onOpenFolder={folder ? undefined : onOpenFolder}
+        />
+      ) : (
+        <>
+          {!folder && (
+            <div className="sec-head">
+              <h2 className="title-hand sec-title">My Readings</h2>
+              <span className="sec-count">{visible.length.toLocaleString()}</span>
+            </div>
+          )}
+          <LibraryTable docs={visible} settings={settings} library={library} onOpen={onOpenDocument} onOpenFolder={folder ? undefined : onOpenFolder} />
+        </>
+      )}
     </main>
   );
 };
+
+const FolderTitle: React.FC<{ folder: DocumentFolder; library: Library; renaming: boolean; onDone: () => void }> = ({ folder, library, renaming, onDone }) => {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="home-title">
+      {renaming ? (
+        <InlineName
+          className="folder-title-input"
+          value={folder.name}
+          label="Folder name"
+          maxLength={60}
+          describedBy={error ? 'folder-name-error' : undefined}
+          onChange={() => setError(null)}
+          onSave={async (name) => {
+            const problem = await library.renameFolder(folder.id, name);
+            setError(problem);
+            return !problem;
+          }}
+          onDone={() => {
+            setError(null);
+            onDone();
+          }}
+        />
+      ) : (
+        <h1 className="title-hand folder-title" title={folder.name}>
+          {folder.name}
+        </h1>
+      )}
+      {error && (
+        <p id="folder-name-error" role="alert" className="field-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const VIEWS = [
+  { id: 'shelf', icon: Books, label: 'Shelf view' },
+  { id: 'list', icon: List, label: 'List view' }
+] as const;
+
+const ViewSwitch: React.FC<{ view: Library['view']; onChange: Library['setView'] }> = ({ view, onChange }) => (
+  <span
+    className="seg"
+    role="radiogroup"
+    aria-label="View"
+    onKeyDown={(e) => {
+      if (!e.key.startsWith('Arrow')) return;
+      e.preventDefault();
+      const next = view === 'shelf' ? 1 : 0;
+      onChange(VIEWS[next].id);
+      e.currentTarget.querySelectorAll('button')[next].focus();
+    }}
+  >
+    {VIEWS.map(({ id, icon: Icon, label }) => (
+      <button
+        key={id}
+        type="button"
+        role="radio"
+        aria-checked={view === id}
+        tabIndex={view === id ? 0 : -1}
+        aria-label={label}
+        title={label}
+        onClick={() => onChange(id)}
+      >
+        <Icon />
+      </button>
+    ))}
+  </span>
+);
+
+/** The shelf with nothing on it, and a word on why. */
+const BareShelf: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="shelf-stage">
+    <div className="shelf-bare">
+      <div>{children}</div>
+      <div aria-hidden="true" className="shelf-plank">
+        <span className="shelf-bracket left-[6%]" />
+        <span className="shelf-bracket right-[6%] -scale-x-100" />
+      </div>
+    </div>
+  </div>
+);

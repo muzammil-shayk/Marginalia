@@ -45,6 +45,15 @@ test('createFolder and renameFolder answer the folder, or the reason it was refu
   assert.deepEqual(await createFolder('Gothic'), { error: 'The folder could not be saved on this device.' });
 });
 
+test('a saved folder whose answer cannot be read is an error, never a folder without an id', async () => {
+  const failed = { error: 'The folder could not be saved on this device.' };
+  for (const text of ['<html>', '', 'null', '{}', '{"id":7}']) {
+    globalThis.fetch = (async () => new Response(text, { status: 200 })) as typeof fetch;
+    assert.deepEqual(await createFolder('Gothic'), failed, text);
+    assert.deepEqual(await renameFolder('f1', 'Gothic'), failed, text);
+  }
+});
+
 test('deleteFolder answers whether it went; restoreFolder brings the folder back', async () => {
   fakeFetch(200, { deleted: true });
   assert.equal(await deleteFolder('f1'), true);

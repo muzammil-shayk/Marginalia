@@ -1,5 +1,5 @@
 /**
- * "Getting the most from Marginalia": the guide at the foot of My Collections (2.8.0).
+ * "Getting the most from Marginalia": the guide on the Help page (2.8.0).
  *
  * Every card plays real frames of the app, made by `scripts/capture-guide.cjs` (run it after
  * changing anything shown here: `npm run guide:capture`). Each entry's `id` names its step script

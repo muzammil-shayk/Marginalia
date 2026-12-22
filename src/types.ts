@@ -1,5 +1,10 @@
 export type Screen =
   | 'home'
+  /** One folder's books (which folder is App state). */
+  | 'folder'
+  /** My Margins Tracker: every mark by theme, across the library. */
+  | 'tracker'
+  | 'help'
   | 'settings'
   | 'upload'
   | 'reader'
@@ -78,11 +83,11 @@ export interface UserSettings {
    * recolours every terminology mark ever made, old and new alike, with no per-mark migration.
    */
   terminologyColor: string;
-  /** Which of the Home screen's collapsible sections (Key Concepts, Terminologies, Themes) the
-   *  reader has folded shut. Absent or false means expanded, so a fresh install shows everything. */
-  collapsedHomeSections?: Record<string, boolean>;
-  /** Whether the desktop sidebar is collapsed to icons-only. */
+  /** Whether the desktop sidebar is collapsed to icons. Absent until the reader chooses: it then
+   *  follows the window, collapsing in a narrow one and while reading. */
   sidebarCollapsed?: boolean;
+  /** The document opened last, for Continue reading on My Collections. */
+  lastOpenedId?: string;
   /** Focus mode's floating tools: which screen edge, and the height of their centre (0-1 of the window). */
   focusPalette?: { side: 'left' | 'right'; y: number };
   /** The text reader's two-page spread (on wide windows), kept across launches. */

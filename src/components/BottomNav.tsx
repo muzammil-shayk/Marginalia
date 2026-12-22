@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Settings as SettingsIcon, PlusCircle } from './icons';
+import { NAV, isCurrent, type NavItem } from './navItems';
 import { Screen, TransitionType } from '../types';
 import { motion, useScroll, useMotionValueEvent } from 'motion/react';
 
@@ -7,14 +7,12 @@ interface BottomNavProps {
   currentScreen: Screen;
   onNavigate: (screen: Screen, transition?: TransitionType) => void;
   isDark?: boolean;
-  hasActiveDocument?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   currentScreen,
   onNavigate,
-  isDark = false,
-  hasActiveDocument = true
+  isDark = false
 }) => {
   const { scrollY } = useScroll();
   const [hidden, setHidden] = useState(false);
@@ -29,39 +27,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     }
   });
 
-  const tabs: Array<{
-    id: Screen;
-    label: string;
-    icon: React.ElementType;
-    screen: Screen;
-    transition: TransitionType;
-    isActive: boolean;
-  }> = [
-    {
-      id: 'home',
-      label: 'My Collections',
-      icon: BookOpen,
-      screen: 'home',
-      transition: 'push_back',
-      isActive: currentScreen === 'home' || currentScreen === 'reader'
-    },
-    {
-      id: 'upload',
-      label: 'Add',
-      icon: PlusCircle,
-      screen: 'upload',
-      transition: 'push',
-      isActive: currentScreen === 'upload'
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      icon: SettingsIcon,
-      screen: 'settings',
-      transition: 'push',
-      isActive: currentScreen === 'settings'
-    }
-  ];
+  const tabs: NavItem[] = [NAV.home, NAV.tracker, NAV.upload, NAV.settings, NAV.help];
 
   return (
     <motion.nav
@@ -82,29 +48,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       <div className="flex items-center justify-around max-w-sm mx-auto w-full">
         {tabs.map((tab) => {
           const Icon = tab.icon;
-          // Every remaining destination works with or without a document open.
-          const isDisabled = false;
+          const current = isCurrent(tab, currentScreen);
           return (
             <button
-              key={tab.id}
+              key={tab.screen}
               type="button"
-              disabled={isDisabled}
-              aria-current={tab.isActive ? 'page' : undefined}
-              onClick={() => {
-                if (!isDisabled && currentScreen !== tab.screen) {
-                  onNavigate(tab.screen, tab.transition);
-                }
-              }}
-              className={`flex items-center justify-center transition-[color,background-color,transform] duration-150 ease-out ${
-                isDisabled
-                  ? 'p-2.5 rounded-full text-stone-300 dark:text-stone-700 cursor-not-allowed'
-                  : `cursor-pointer ${
-                      tab.isActive
-                        ? 'bg-nav-active text-nav-active-fg p-2.5 rounded-full active:scale-95'
-                        : 'p-2.5 rounded-full text-muted hover:text-nav-active-fg hover:bg-nav-hover active:scale-95'
-                    }`
+              aria-current={current ? 'page' : undefined}
+              aria-label={tab.label}
+              title={tab.label}
+              onClick={() => currentScreen !== tab.screen && onNavigate(tab.screen, tab.transition)}
+              className={`flex items-center justify-center p-2.5 rounded-full cursor-pointer active:scale-95 transition-[color,background-color,transform] duration-150 ease-out ${
+                current ? 'bg-nav-active text-nav-active-fg' : 'text-muted hover:text-nav-active-fg hover:bg-nav-hover'
               }`}
-              title={isDisabled ? 'Upload a document to start reading' : tab.label}
             >
               <Icon className="w-5 h-5 shrink-0" />
             </button>

@@ -190,17 +190,20 @@ export async function fetchDocumentContent(
   }
 }
 
-/** Every document currently on disk, newest activity first. Backs the library panel. */
-export async function listStoredDocuments(): Promise<StoredDocumentMeta[]> {
+/** Every document currently on disk, newest activity first; null when the library could not be read. */
+export async function fetchDocuments(): Promise<StoredDocumentMeta[] | null> {
   try {
     const res = await fetch('/api/documents');
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const body = await res.json();
-    return Array.isArray(body.documents) ? body.documents : [];
+    return Array.isArray(body.documents) ? body.documents : null;
   } catch {
-    return [];
+    return null;
   }
 }
+
+/** The same list where a failed read may pass for an empty library. */
+export const listStoredDocuments = async (): Promise<StoredDocumentMeta[]> => (await fetchDocuments()) ?? [];
 
 /** Renames a stored document. Returns null if it is no longer there. */
 export async function renameStoredDocument(id: string, title: string): Promise<StoredDocumentMeta | null> {
@@ -798,7 +801,7 @@ async function saveFolderName(url: string, method: 'POST' | 'PATCH', name: strin
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { error: typeof body.error === 'string' ? body.error : failed };
-    return body;
+    return typeof body.id === 'string' ? body : { error: failed };
   } catch {
     return { error: failed };
   }
@@ -820,8 +823,9 @@ export async function deleteFolder(id: string): Promise<boolean> {
 }
 
 /**
- * Undo for `deleteFolder`, good for a day: the folder comes back in its place with its books, except
- * any filed in another folder since. Reload the documents afterwards. Null on failure.
+ * Undo for `deleteFolder`: the folder comes back in its place with its books, except any filed in
+ * another folder since. It works for at least a day; after that the folder is erased the next time
+ * any folder is deleted. Reload the documents afterwards. Null on failure.
  */
 export async function restoreFolder(id: string): Promise<DocumentFolder | null> {
   try {

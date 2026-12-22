@@ -37,7 +37,6 @@ export {
   Check,
   CheckCircle as CheckCircle2,
   Plus,
-  PlusCircle,
   Minus,
 
   // ── Library and documents ──
@@ -49,6 +48,8 @@ export {
   FilePlus as FilePlus2,
   FileX as FileWarning,
   FolderOpen,
+  Folder,
+  FolderPlus,
   HardDrives as HardDrive,
   UploadSimple as Upload,
   DownloadSimple as Download,
@@ -64,7 +65,6 @@ export {
   SquaresFour as LayoutGrid,
   ListBullets as List,
   FunnelSimple as Filter,
-  ArrowsDownUp as ArrowUpDown,
 
   // ── Annotation tools ──
   // `Cursor` over `CursorClick`: this is the idle select tool, not an act of clicking.
@@ -100,7 +100,6 @@ export {
   // Phosphor has no left/right panel pair, so the sidebar glyph carries all four. Which side it
   // belongs to is already obvious from where the button sits.
   SidebarSimple as PanelLeftOpen,
-  SidebarSimple as PanelLeftClose,
   SidebarSimple as PanelRightOpen,
   SidebarSimple as PanelRightClose,
   SquareHalf as PanelTop,
@@ -112,8 +111,8 @@ export {
   WarningCircle as AlertCircle,
   Warning as AlertTriangle,
   Info,
+  Question,
   Globe,
-  Compass,
   Lightbulb,
   Palette,
   Drop as Droplet,

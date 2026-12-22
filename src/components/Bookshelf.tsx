@@ -8,12 +8,19 @@
  * it down to the desk and opens it at its first page; there it can be read, renamed, deleted, or put
  * back, and it travels back into its slot.
  *
- * When sorted by recency, gold bookends divide the shelf by month.
+ * The books of a folder stand together, with a plate on the plank that names the folder and opens it; the
+ * loose books come after them. When sorted by recency, gold bookends divide the loose books by month. A
+ * book can be dragged onto a folder's group, or out of it onto the loose ones; right-clicking one opens
+ * its menu.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react';
+import { ChevronLeft, ChevronRight, Folder } from './icons';
+import type { AnnotationFocus, UserSettings } from '../types';
+import type { Library } from '../hooks/useLibrary';
 import { type StoredDocumentMeta } from '../utils/documentStorage';
+import type { ShelfGroup } from '../utils/library';
 import { plural } from '../utils/plural';
 import {
   Pose,
@@ -38,18 +45,26 @@ import {
   Doodle
 } from './shelf/shelfLook';
 import { DeskCard } from './shelf/DeskCard';
-
+import { HoverTooltip } from './HoverTooltip';
+import { bookDrop, startBookDrag } from './home/bookDrag';
 
 interface BookshelfProps {
-  docs: StoredDocumentMeta[];
-  groupByMonth: boolean;
-  themes: { id: string; name: string; color: string }[];
-  busyId: string | null;
-  onOpen: (doc: StoredDocumentMeta) => void;
-  onRename: (id: string, title: string) => Promise<void>;
-  /** Resolves true once the document is gone. */
-  onDelete: (id: string) => Promise<boolean>;
+  /** Heading over the shelf, with the number of books; none in a folder, whose page is already named. */
+  title?: string;
+  /** What stands on the shelf, left to right (see `shelfGroups`). */
+  groups: ShelfGroup[];
+  /** Bookends by month between the loose books. */
+  byMonth: boolean;
+  settings: Pick<UserSettings, 'activeThemes' | 'terminologyColor'>;
+  library: Library;
+  onOpen: (doc: StoredDocumentMeta, focus?: AnnotationFocus) => void;
+  /** Opens a folder from its plate. Absent on a folder's own shelf, where loose books are its books. */
+  onOpenFolder?: (id: string) => void;
 }
+
+/** A folder's narrowest group (its plate must stay readable), and the space after each group. */
+const GROUP_MIN = 104;
+const GROUP_GAP = 20;
 
 const EXPO = [0.16, 1, 0.3, 1] as const;
 /** Ease-in-out cubic, the flight's own curve: no overshoot. */
@@ -57,7 +72,9 @@ const IN_OUT = [0.65, 0, 0.35, 1] as const;
 /** Seconds the desk takes to open: it is fully open as the book lands (pull + arc + land). */
 const DESK_OPEN = 1.0;
 
-export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes, busyId, onOpen, onRename, onDelete }) => {
+export const Bookshelf: React.FC<BookshelfProps> = ({ title, groups, byMonth, settings, library, onOpen, onOpenFolder }) => {
+  /** Every book in shelf order: what the arrow keys and Previous/Next walk along. */
+  const docs = useMemo(() => groups.flatMap((g) => g.docs), [groups]);
   const reduced = useReducedMotion();
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -77,7 +94,14 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
   const stopPageScroll = useRef<(() => void) | null>(null);
 
   const [pointed, setPointed] = useState<string | null>(null);
-  const [captionX, setCaptionX] = useState(0);
+  /** The caption's place in the band between the shelf's title and its arrows, and the pointed spine's centre. */
+  const [caption, setCaption] = useState({ x: 0, left: 0, width: 0 });
+  const headRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  /** The spine that has focus, by book: focus follows the book when it moves to another group. */
+  const focused = useRef<string | null>(null);
+  /** Which way the shelf has more books, when it does not fit. */
+  const [more, setMore] = useState<{ left: boolean; right: boolean } | null>(null);
   /** Where the pointer arrow sits: just above the lifted book's top edge, never inside the caption band. */
   const [pointerTop, setPointerTop] = useState(0);
   /** The book whose details are on the desk. */
@@ -88,40 +112,43 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
   /** 'swap' when Previous/Next changed the book on an open desk. */
   const [entry, setEntry] = useState<'enter' | 'swap'>('enter');
   const [stopId, setStopId] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [k, setK] = useState(1);
   const look = useCallback((doc: StoredDocumentMeta) => spineLook(doc, k), [k]);
 
-  const items = useMemo<ShelfItem[]>(() => {
-    const out: ShelfItem[] = [];
-    let lastMonth = '';
-    for (const doc of docs) {
-      if (groupByMonth) {
-        const month = monthLabel(doc.updatedAt);
-        if (month !== lastMonth) {
-          out.push({ kind: 'bookend', key: `end-${month}`, label: month });
-          lastMonth = month;
+  const shelves = useMemo(
+    () =>
+      groups.map(({ folder, docs }) => {
+        const items: ShelfItem[] = [];
+        let lastMonth = '';
+        for (const doc of docs) {
+          const month = byMonth && !folder ? monthLabel(doc.updatedAt) : '';
+          if (month !== lastMonth) items.push({ kind: 'bookend', key: `end-${(lastMonth = month)}`, label: month });
+          items.push({ kind: 'book', doc });
         }
-      }
-      out.push({ kind: 'book', doc });
-    }
-    return out;
-  }, [docs, groupByMonth]);
+        return { folder, items };
+      }),
+    [groups, byMonth]
+  );
 
-  // The shelf's width at scale 1: spines, 2px gaps, bookends (30px + 3px margins).
+  // The shelf's width at scale 1: spines, 2px gaps, bookends (30px + 3px margins), folder groups.
   const span = useMemo(
-    () => items.reduce((sum, it) => sum + (it.kind === 'book' ? spineLook(it.doc).width : 36) + 2, -2),
-    [items]
+    () =>
+      shelves.reduce((sum, { folder, items }) => {
+        const width = items.reduce((w, it) => w + (it.kind === 'book' ? spineLook(it.doc).width : 36) + 2, 0);
+        return sum + (folder ? Math.max(GROUP_MIN, width) + GROUP_GAP : width);
+      }, -2),
+    [shelves]
   );
 
   /** Fade whichever end of the shelf has more books beyond it (set directly: it changes on every scroll). */
   const markEdges = useCallback(() => {
     const row = scrollerRef.current;
     if (!row) return;
-    row.toggleAttribute('data-more-l', row.scrollLeft > 1);
-    row.toggleAttribute('data-more-r', row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    const left = row.scrollLeft > 1;
+    const right = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    row.toggleAttribute('data-more-l', left);
+    row.toggleAttribute('data-more-r', right);
+    setMore((was) => (!left && !right ? null : was?.left === left && was.right === right ? was : { left, right }));
   }, []);
 
   useLayoutEffect(() => {
@@ -131,14 +158,18 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     const fit = () => {
       layoutEpoch.current++;
       const pad = parseFloat(getComputedStyle(row).paddingLeft) * 2;
-      setK(stageScale(stage.clientWidth, pad, span));
+      setK(stageScale(stage.clientWidth, pad, span, window.innerHeight));
       markEdges();
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(stage);
     ro.observe(row);
-    return () => ro.disconnect();
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
   }, [markEdges, span]);
 
   const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
@@ -158,22 +189,45 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     for (const id of poses.current.keys()) if (!byId.has(id)) poses.current.delete(id);
   }, [byId, selectedId, pointed, landedId]);
 
-  // A rename closes its field once the new title lands; a failed rename keeps the field and draft.
-  const selectedTitle = selected?.title;
-  useEffect(() => setRenaming(false), [selectedTitle]);
+  // Focus stays with the book: one that moved to another group is a new button there. A book that left the
+  // shelf (deleted, moved out of this folder) hands it to the one that took its place.
+  const order = useRef(docs);
+  useLayoutEffect(() => {
+    const was = order.current;
+    order.current = docs;
+    if (was === docs) return;
+    const inHand = document.activeElement === document.body ? focused.current : null;
+    if (inHand && byId.has(inHand)) return spineRefs.current.get(inHand)?.focus({ preventScroll: true });
+    const gone = inHand ?? (selectedId && !byId.has(selectedId) && deskRef.current?.contains(document.activeElement) ? selectedId : null);
+    const next = gone && docs[Math.min(was.findIndex((d) => d.id === gone), docs.length - 1)];
+    if (next) focusSpine(next.id);
+  }, [docs]);
+
+  // "Look at it on the desk", from a book's menu here or in the list.
+  const { deskRequest, setDeskRequest } = library;
+  useEffect(() => {
+    if (!deskRequest || !byId.has(deskRequest)) return;
+    setDeskRequest(null);
+    take(deskRequest);
+  }, [deskRequest, byId]);
 
   // The one spine that takes Tab; the arrow keys move along the shelf from there.
   const tabStop = stopId && byId.has(stopId) ? stopId : docs[0]?.id ?? null;
 
   const placeCaption = useCallback((id: string) => {
     const el = spineRefs.current.get(id);
-    const scroller = scrollerRef.current;
-    if (!el || !scroller) return;
-    // `.shelf-row` is positioned, so a spine's offsets are relative to the row's unscrolled content;
-    // the row's own offsets bring them into the stage, where the caption and arrow live.
-    setCaptionX(scroller.offsetLeft + el.offsetLeft - scroller.scrollLeft + el.offsetWidth / 2);
-    // 20px lift, 26px of arrow, a little air; never up into the caption band (it ends ~64px down).
-    setPointerTop(Math.max(68, scroller.offsetTop + el.offsetTop - 20 - 30));
+    const row = scrollerRef.current;
+    const stage = stageRef.current;
+    if (!el || !row || !stage) return;
+    const box = stage.getBoundingClientRect();
+    const x = el.getBoundingClientRect().left + el.offsetWidth / 2 - box.left;
+    const from = (headRef.current?.offsetWidth ?? 0) + 24;
+    const to = box.width - (toolsRef.current?.offsetWidth ?? 0) - 16;
+    const width = Math.min(460, to - from);
+    setCaption({ x, width, left: Math.max(from + width / 2, Math.min(x, to - width / 2)) });
+    // The spine stands on the row's floor, 30px up (the plates' room). 20px lift, 26px of arrow, a little
+    // air; never up into the caption band (it ends 54px down).
+    setPointerTop(Math.max(56, row.offsetTop + row.clientHeight - 30 - el.offsetHeight - 52));
   }, []);
 
   const point = (id: string) => {
@@ -229,16 +283,10 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     if (f.to === 'desk') setLandedId(f.id);
   };
 
-  const resetDesk = () => {
-    setRenaming(false);
-    setConfirmingDelete(false);
-  };
-
   /** Take a book off the shelf and lay it open on the desk. */
   const take = (id: string) => {
     if (id === selectedId) return;
     const prev = selectedId;
-    resetDesk();
     setEntry(prev ? 'swap' : 'enter');
     if (!reduced) {
       // The static book hands over to the flight at the same pose; hide it now, since an exiting desk
@@ -264,7 +312,6 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     // Back up to the shelf while the book travels, so it is seen going into its slot.
     const slot = spineRefs.current.get(id);
     bringIntoView(slot?.closest('.shelf-unit') ?? slot, 1.1);
-    resetDesk();
     setSelectedId(null);
     setLandedId(null);
     spineRefs.current.get(id)?.focus({ preventScroll: true });
@@ -368,7 +415,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     // Scroll the shelf sideways to its slot before measuring it, but never the page: the reader stays at the desk.
     const el = spineRefs.current.get(next.id);
     const row = scrollerRef.current;
-    if (el && row) row.scrollLeft = el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
+    if (el && row) row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - el.offsetWidth) / 2;
     refocus.current = by === 1 ? 'next' : 'prev';
     take(next.id);
     setStopId(next.id);
@@ -382,27 +429,104 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
     if (which) deskRef.current?.querySelector<HTMLButtonElement>(`[data-step="${which}"]`)?.focus({ preventScroll: true });
   }, [selectedId]);
 
-  const stageWidth = stageRef.current?.clientWidth ?? 0;
-  // Half the caption's width (`min(30rem, 100% - 2rem)`), so the whole line stays inside the stage.
-  const half = Math.min(240, stageWidth / 2 - 16);
-  const clampedX = Math.max(half, Math.min(captionX, stageWidth - half));
   const selectedLook = selected ? look(selected) : null;
+
+  const spine = (doc: StoredDocumentMeta) => {
+    const bookLook = look(doc);
+    const onDesk = doc.id === selectedId;
+    return (
+      <div key={doc.id} role="listitem" className="shelf-item">
+        <button
+          ref={(el) => {
+            if (el) spineRefs.current.set(doc.id, el);
+            else spineRefs.current.delete(doc.id);
+          }}
+          type="button"
+          className="shelf-spine"
+          draggable
+          data-out={isOut(doc.id) || undefined}
+          data-lifted={pointed === doc.id || undefined}
+          tabIndex={doc.id === tabStop ? 0 : -1}
+          aria-label={`${doc.title}, ${doc.format}, ${plural(doc.annotationCount, 'mark')}, ${plural(doc.wordCount, 'word')}`}
+          aria-expanded={onDesk}
+          aria-controls={selectedId ? 'shelf-desk' : undefined}
+          onPointerEnter={() => point(doc.id)}
+          onPointerLeave={restSoon}
+          onFocus={(e) => {
+            focused.current = doc.id;
+            setStopId(doc.id);
+            // A mouse click focuses the button too; only keyboard focus keeps a caption up.
+            if (keyboardFocus(e.currentTarget)) point(doc.id);
+          }}
+          onBlur={() => {
+            focused.current = null;
+            setPointed((p) => (p === doc.id ? null : p));
+          }}
+          onKeyDown={(e) => onShelfKey(e, doc.id)}
+          onClick={() => (onDesk ? shelve() : take(doc.id))}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            // Opened from the keyboard, it has no spot of its own and hangs from the spine.
+            const at = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : undefined;
+            library.setOverlay({ kind: 'bookMenu', docId: doc.id, anchor: { el: e.currentTarget, at } });
+          }}
+          onDragStart={(e) => {
+            startBookDrag(e, doc.id);
+            setPointed(null);
+          }}
+          style={{ width: bookLook.width, height: bookLook.height, ...clothVars(bookLook) }}
+        >
+          <SpineFace doc={doc} look={bookLook} />
+        </button>
+      </div>
+    );
+  };
+  /** Opens a book from the desk: its page grows into the reader's, once it has landed. */
+  const read = (doc: StoredDocumentMeta, focus?: AnnotationFocus) => {
+    const book = deskBookRef.current;
+    if (book && landedId === doc.id) zoomIntoReader(book, Boolean(reduced), () => onOpen(doc, focus));
+    else onOpen(doc, focus);
+  };
+  const scrollShelf = (by: 1 | -1) => {
+    const row = scrollerRef.current;
+    row?.scrollBy({ left: by * row.clientWidth * 0.7, behavior: reduced ? 'auto' : 'smooth' });
+  };
 
   return (
     <div ref={stageRef} className="shelf-stage" style={{ '--shelf-k': k } as React.CSSProperties}>
       {/* ── The shelf ── */}
-      <div className="relative pt-12">
-        {/* Hover / focus caption, in its own band above the tallest book; the arrow points down to it. */}
+      <div className="shelf-room">
+        {title && (
+          <div ref={headRef} className="shelf-stage-head sec-head">
+            <h2 className="title-hand sec-title">{title}</h2>
+            <span className="sec-count">{docs.length.toLocaleString()}</span>
+          </div>
+        )}
+        {more && (
+          <div ref={toolsRef} className="shelf-stage-tools">
+            <HoverTooltip label="Back along the shelf">
+              <button type="button" className="icon-btn" aria-label="Scroll the shelf left" disabled={!more.left} onClick={() => scrollShelf(-1)}>
+                <ChevronLeft />
+              </button>
+            </HoverTooltip>
+            <HoverTooltip label="Further along the shelf">
+              <button type="button" className="icon-btn" aria-label="Scroll the shelf right" disabled={!more.right} onClick={() => scrollShelf(1)}>
+                <ChevronRight />
+              </button>
+            </HoverTooltip>
+          </div>
+        )}
+        {/* Hover / focus caption, in the band above the tallest book; the arrow points down to it. */}
         <div
           aria-hidden="true"
           className="shelf-caption"
           data-show={pointedDoc ? '' : undefined}
-          style={{ left: clampedX }}
+          style={{ left: caption.left, width: caption.width }}
         >
           {pointedDoc && (
             <>
               <p className="font-handwriting text-[26px] leading-tight truncate">{pointedDoc.title}</p>
-              <p className="shelf-label font-spine mt-1 truncate">
+              <p className="shelf-label truncate">
                 {pointedDoc.format} · {plural(pointedDoc.annotationCount, 'mark')} ·{' '}
                 {plural(pointedDoc.wordCount, 'word')}
                 {progressLabel(pointedDoc) && ` · ${progressLabel(pointedDoc)}`}
@@ -415,14 +539,14 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
           d="M7.5 1.5c-.6 5 .5 11 0 18M3.5 15.5c1.6 1.4 2.8 2.8 4 4.3 1.1-1.6 2.3-3 3.9-4.4"
           className="shelf-pointer"
           show={Boolean(pointedDoc)}
-          style={{ left: captionX - 7.5, top: pointerTop }}
+          style={{ left: caption.x - 7.5, top: pointerTop }}
         />
 
         {/* The shelf hugs its books (up to the stage width) and hangs centred, plank and all. */}
         <div className="shelf-unit">
         <div
           ref={scrollerRef}
-          role="list"
+          role="group"
           aria-label={`${plural(docs.length, 'book')} on the shelf. Arrow keys move along it.`}
           className="shelf-row no-scrollbar"
           onScroll={() => {
@@ -432,49 +556,40 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
           }}
           onPointerLeave={rest}
         >
-          {items.map((item) => {
-            if (item.kind === 'bookend') {
-              return (
-                <span key={item.key} aria-hidden="true" className="shelf-bookend">
-                  {item.label}
-                </span>
-              );
-            }
-            const { doc } = item;
-            const bookLook = look(doc);
-            const onDesk = doc.id === selectedId;
-            return (
-              <div key={doc.id} role="listitem" className="shelf-item">
-              <button
-                ref={(el) => {
-                  if (el) spineRefs.current.set(doc.id, el);
-                  else spineRefs.current.delete(doc.id);
-                }}
-                type="button"
-                className="shelf-spine"
-                data-out={isOut(doc.id) || undefined}
-                data-lifted={pointed === doc.id || undefined}
-                tabIndex={doc.id === tabStop ? 0 : -1}
-                aria-label={`${doc.title}, ${doc.format}, ${plural(doc.annotationCount, 'mark')}, ${plural(doc.wordCount, 'word')}`}
-                aria-expanded={onDesk}
-                aria-controls={selectedId ? 'shelf-desk' : undefined}
-                onPointerEnter={() => point(doc.id)}
-                onPointerLeave={restSoon}
-                onFocus={(e) => {
-                  setStopId(doc.id);
-                  // A mouse click focuses the button too; only keyboard focus keeps a caption up.
-                  if (keyboardFocus(e.currentTarget)) point(doc.id);
-                }}
-                onBlur={() => setPointed((p) => (p === doc.id ? null : p))}
-                onKeyDown={(e) => onShelfKey(e, doc.id)}
-                onClick={() => (onDesk ? shelve() : take(doc.id))}
-                style={{ width: bookLook.width, height: bookLook.height, ...clothVars(bookLook) }}
-              >
-                <SpineFace doc={doc} look={bookLook} />
-              </button>
+          {shelves.map(({ folder, items }) => (
+            <div
+              key={folder?.id ?? 'loose'}
+              className="shelf-group"
+              data-folder={folder?.id}
+              {...(onOpenFolder && bookDrop((id) => void library.moveBook(id, folder?.id ?? null)))}
+            >
+              <div role="list" className="contents" aria-label={folder?.name ?? (shelves.length > 1 ? 'Books without a folder' : undefined)}>
+                {items.map((item) =>
+                  item.kind === 'book' ? (
+                    spine(item.doc)
+                  ) : (
+                    <span key={item.key} aria-hidden="true" className="shelf-bookend">
+                      {item.label}
+                    </span>
+                  )
+                )}
               </div>
-            );
-          })}
+              {folder && (
+                <button
+                  type="button"
+                  className="shelf-plate"
+                  data-opens={folder.id}
+                  title={`Open ${folder.name}`}
+                  aria-label={`Open the folder ${folder.name}, ${plural(items.length, 'book')}`}
+                  onClick={() => onOpenFolder?.(folder.id)}
+                >
+                  <Folder />
+                  <span>{folder.name}</span>
+                  <span>{items.length}</span>
+                </button>
+              )}
+            </div>
+          ))}
         </div>
 
         {/* The plank, with its two brackets. */}
@@ -528,11 +643,12 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
             }
             className="overflow-hidden"
           >
-            <div ref={deskRef} className="px-3 sm:px-8 pt-12 pb-16">
+            <div ref={deskRef} className="px-2 pt-3 pb-[62px]">
               <div className="shelf-desk mx-auto max-w-5xl">
-                <div className="grid gap-8 grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-center">
+                <div className="desk-grid">
+                <div className="desk-cols">
                   {/* The book, lying open at its first page. */}
-                  <div className="flex justify-center py-4" aria-hidden="true">
+                  <div className="desk-stand" aria-hidden="true">
                     <motion.div
                       key={selected.id}
                       initial={entry === 'swap' || reduced ? { opacity: 0 } : false}
@@ -562,6 +678,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
 
                   <motion.div
                     key={selected.id}
+                    className="desk-note"
                     initial={reduced || entry === 'swap' ? { opacity: 0 } : { opacity: 0, y: 14 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={
@@ -570,42 +687,25 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
                   >
                     <DeskCard
                       doc={selected}
-                      themes={themes}
-                      busy={busyId === selected.id}
-                      renaming={renaming}
-                      draft={draft}
-                      confirmingDelete={confirmingDelete}
+                      themes={settings.activeThemes}
+                      terminologyColor={settings.terminologyColor}
+                      folderName={library.folders.find((f) => f.id === selected.folderId)?.name}
+                      folderMenuOpen={library.overlay?.kind === 'folderMenu' && library.overlay.docId === selected.id}
                       readRef={readRef}
-                      onOpen={() => {
-                        const book = deskBookRef.current;
-                        if (book && landedId === selected.id) zoomIntoReader(book, Boolean(reduced), () => onOpen(selected));
-                        else onOpen(selected);
-                      }}
-                      onStartRename={() => {
-                        setDraft(selected.title);
-                        setRenaming(true);
-                      }}
-                      onDraft={setDraft}
-                      onCommitRename={async () => {
-                        const title = draft.trim();
-                        // A changed title closes the field through the effect above.
-                        if (title && title !== selected.title) await onRename(selected.id, title);
-                        else setRenaming(false);
-                      }}
-                      onCancelRename={() => setRenaming(false)}
-                      onAskDelete={() => setConfirmingDelete(true)}
-                      onCancelDelete={() => setConfirmingDelete(false)}
-                      onDelete={async () => {
-                        const at = docs.findIndex((d) => d.id === selected.id);
-                        const neighbour = docs[at + 1] ?? docs[at - 1];
-                        if ((await onDelete(selected.id)) && neighbour) focusSpine(neighbour.id);
-                      }}
+                      onOpen={() => read(selected)}
+                      onOpenFocused={(focus) => read(selected, focus)}
+                      onFolderMenu={(el) =>
+                        library.setOverlay(library.overlay ? null : { kind: 'folderMenu', docId: selected.id, anchor: { el } })
+                      }
+                      onRename={(name) => library.renameBook(selected.id, name)}
+                      onDelete={() => library.setOverlay({ kind: 'deleteBook', docId: selected.id })}
                       onPrev={() => step(-1)}
                       onNext={() => step(1)}
                       onShelve={shelve}
                       canStep={docs.length > 1}
                     />
                   </motion.div>
+                </div>
                 </div>
                 <span aria-hidden="true" className="shelf-desk-leg left-[4%]" />
                 <span aria-hidden="true" className="shelf-desk-leg right-[4%]" />
@@ -619,5 +719,5 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ docs, groupByMonth, themes
 };
 
 
-// Used by HomeScreen, Tutorial and the tests, which import them from here.
+// Used by Tutorial and the tests, which import them from here.
 export { CLOTHS, fitSpineTitle, formatBytes, monogram, pageParagraphs, progressLabel } from './shelf/shelfLook';

@@ -1,5 +1,5 @@
 /**
- * "Getting the most from Marginalia" at the foot of My Collections: a deck of tutorial cards, one
+ * "Getting the most from Marginalia" on the Help page: a deck of tutorial cards, one
  * per feature (`data/guide.ts`), each a real screenshot of the app (`scripts/capture-guide.cjs`).
  *
  * The cards stand in a stack: the front one in the middle, the next two tucked behind it on each
@@ -52,7 +52,7 @@ const TALLEST = CARDS.reduce((a, b) => (b.caption.length > a.caption.length ? b 
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-/** Scrolls My Collections to the guide (the tour's "See the full guide") and puts focus on the deck. */
+/** Scrolls Help to the guide (the tour's "See the full guide") and puts focus on the deck. */
 export function showGuide(): void {
   const el = document.getElementById(GUIDE_SECTION_ID);
   if (!el) return;
