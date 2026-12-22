@@ -24,6 +24,7 @@ import {
   StrokeStyle,
   TextAlign,
   TextFont,
+  isBlackout,
   isTextAnchored
 } from './annotationModel';
 import { AnnotationLayer, TextMarkLayer } from './AnnotationLayer';
@@ -36,6 +37,8 @@ let nextDocKey = 0;
 const docKeyOf = (pdf: object) => docKeys.get(pdf) ?? (docKeys.set(pdf, `pdf${++nextDocKey}`), docKeys.get(pdf)!);
 import './pdfTextLayer.css';
 import { ocrStore } from './ocr/usePageOcr';
+import { hideWords } from './hiddenLayer';
+import { hiddenRanges, ocrGlyphs, pageGlyphs } from './hiddenText';
 import { fillOcrLayer, selectBetween, type PagePoint } from './ocr/ocrLayer';
 import { OcrPageStatus } from './OcrControls';
 import { trackDrag } from './ocr/trackDrag';
@@ -148,6 +151,27 @@ export const PdfPage: React.FC<PdfPageProps> = ({
   const ocrWords = useSyncExternalStore(ocrStore.subscribe, () => (docId ? ocrStore.page(docId, pageNumber).words : NO_WORDS));
   const ocrWordsRef = useRef(ocrWords);
   ocrWordsRef.current = ocrWords;
+  // Words under this page's black-outs are taken out of its text layer (hiddenLayer.ts).
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  /** The drawn page's text and size, read only when it has a black-out. */
+  const textRef = useRef<{ content: Awaited<ReturnType<PDFPageProxy['getTextContent']>>; view: ReturnType<PDFPageProxy['getViewport']> } | null>(null);
+  /** What the layer hides now, so marks that change nothing here leave it (and a selection in it) alone. */
+  const hiddenNow = useRef('[]');
+  const hideBlackedOut = useCallback((refilled: boolean) => {
+    const layer = textLayerRef.current;
+    if (!layer || !textRef.current) return;
+    if (refilled) hiddenNow.current = '[]';
+    const { content, view } = textRef.current;
+    const blackouts = annotationsRef.current.filter(isBlackout);
+    if (!blackouts.length && hiddenNow.current === '[]') return;
+    const glyphs = layer.querySelector('[data-ocr]') ? ocrGlyphs(ocrWordsRef.current) : pageGlyphs(content.items, content.styles, view);
+    const ranges = hiddenRanges(glyphs, blackouts, view.width / view.height);
+    const key = JSON.stringify(ranges);
+    if (key === hiddenNow.current) return;
+    hiddenNow.current = key;
+    hideWords(layer, glyphs.text, ranges);
+  }, []);
   /** A second tap to confirm, right where the first one was, rather than a separate dialog —
    *  removing a page is destructive (it takes any marks on it with it) but common enough while
    *  cleaning up an inserted page that a modal every time would be a tax on the common case. */
@@ -244,6 +268,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
           const has = pageHasText(content.items);
           setHasText(has);
           if (docId) ocrStore.reportText(docId, pageNumber, has);
+          textRef.current = { content, view: viewport };
           return content;
         }),
         container: textLayerDiv,
@@ -269,6 +294,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
       if (!textLayerDiv.querySelector('span') && ocrWordsRef.current.length) {
         fillOcrLayer(textLayerDiv, ocrWordsRef.current, viewport.width, viewport.height);
       }
+      hideBlackedOut(true);
     } catch (err) {
       // No text layer means nothing to select: Black it out's Words then draws a box, as on a scan.
       if ((err as { name?: string } | null)?.name !== 'AbortException') setHasText(false);
@@ -278,14 +304,19 @@ export const PdfPage: React.FC<PdfPageProps> = ({
     }
 
     setIsRendered(true);
-  }, [pdf, pageNumber, scale, lowRes, docId]);
+  }, [pdf, pageNumber, scale, lowRes, docId, hideBlackedOut]);
 
   // OCR words that arrive once the page is drawn (the reader just had it read).
   useEffect(() => {
     const layer = textLayerRef.current;
     if (!isRendered || hasText !== false || !layer || !size || !ocrWords.length) return;
     fillOcrLayer(layer, ocrWords, size.width, size.height);
-  }, [isRendered, hasText, ocrWords, size]);
+    hideBlackedOut(true);
+  }, [isRendered, hasText, ocrWords, size, hideBlackedOut]);
+  // A black-out made, moved or removed.
+  useEffect(() => {
+    if (isRendered) hideBlackedOut(false);
+  }, [isRendered, annotations, hideBlackedOut]);
 
   // Offstage pages are always drawn (they sit out of view, where the observer never sees them).
   const shouldRender = isNear || offstage;
@@ -336,6 +367,7 @@ export const PdfPage: React.FC<PdfPageProps> = ({
       canvas.height = 0;
     }
     textLayerRef.current?.replaceChildren();
+    textRef.current = null;
     setIsRendered(false);
     setPainted(false);
   }, [isNear]);

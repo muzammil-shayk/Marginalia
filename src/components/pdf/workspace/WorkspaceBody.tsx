@@ -35,7 +35,7 @@ export interface WorkspaceBodyProps {
   isDark: boolean;
   styles: Pick<PdfToolStyles, 'activeColor' | 'activeThemeIds' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize'>;
   pageTools: Pick<PageTools, 'tool' | 'toolStrokeStyles' | 'toolWeights'>;
-  marks: Pick<WorkspaceMarks, 'annotations'>;
+  marks: Pick<WorkspaceMarks, 'shown'>;
   mutations: Pick<MarkMutations, 'createAnnotation' | 'deleteAnnotation' | 'retagAnnotation' | 'startEditing' | 'updateAnnotation'>;
   geometry: Pick<MarkGeometry, 'byPage' | 'drawnByPage'>;
   selection: Pick<WorkspaceSelection, 'hoveredId' | 'setHoveredId' | 'selectedId' | 'setSelectedId'>;
@@ -50,7 +50,7 @@ export interface WorkspaceBodyProps {
 export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, styles, pageTools, marks, mutations, geometry, selection, view, status, nav, extras, pageEdits, collapse }) => {
   const { activeColor, activeThemeIds, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize } = styles;
   const { tool, toolStrokeStyles, toolWeights } = pageTools;
-  const { annotations } = marks;
+  const { shown: annotations } = marks;
   const { createAnnotation, deleteAnnotation, retagAnnotation, startEditing, updateAnnotation } = mutations;
   const { byPage, drawnByPage } = geometry;
   const { hoveredId, setHoveredId, selectedId, setSelectedId } = selection;

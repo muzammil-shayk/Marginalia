@@ -29,6 +29,7 @@ import {
   X
 } from '../icons';
 import { Annotation, AnnotationKind } from './annotationModel';
+import { WORDS_HIDDEN } from './export/redaction';
 import { UserSettings } from '../../types';
 import { NOTE_KIND_LABELS, NoteFilterKind, filterKindOf, presentKinds, visibleNotes } from './notesFilter';
 
@@ -262,14 +263,14 @@ export const NotesList: React.FC<NotesListProps> = ({
                           &ldquo;{a.quote}&rdquo;
                         </p>
                       ) : (
-                        <p className="text-[12px] italic text-muted">{NOTE_KIND_LABELS[filterKindOf(a)]}</p>
+                        <p className="text-[12px] italic text-muted">{a.wordsHidden ? WORDS_HIDDEN : NOTE_KIND_LABELS[filterKindOf(a)]}</p>
                       )}
-                      {a.text && a.quote && (
+                      {a.text && (a.quote || a.wordsHidden) && (
                         <p
                           className="mt-1.5 pl-2 border-l text-[11.5px] italic text-muted leading-snug line-clamp-2"
                           style={{ borderLeftColor: a.color }}
                         >
-                          &ldquo;{a.quote}&rdquo;
+                          {a.quote ? <>&ldquo;{a.quote}&rdquo;</> : WORDS_HIDDEN}
                         </p>
                       )}
                       {a.needsReview && (

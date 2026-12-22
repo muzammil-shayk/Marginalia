@@ -33,7 +33,7 @@ export interface WorkspacePopoversProps {
   styles: Pick<PdfToolStyles, 'activeThemeIds' | 'setTool' | 'toolColors'>;
   marking: Pick<TextMarking, 'applyTextMark' | 'createNoteForSelection' | 'createReactionForSelection'>;
   themePicker: Pick<WorkspaceThemePicker, 'chooseSelectionTheme' | 'createSelectionTheme'>;
-  marks: Pick<WorkspaceMarks, 'annotations'>;
+  marks: Pick<WorkspaceMarks, 'shown'>;
   mutations: Pick<MarkMutations, 'deleteAnnotation' | 'startEditing' | 'updateAnnotation'>;
   geometry: Pick<MarkGeometry, 'editing' | 'markRect' | 'popoverTopInset' | 'selectedMark'>;
   selection: Pick<WorkspaceSelection, 'pendingSelection' | 'selectionAnchor' | 'setSelectionAnchor' | 'setHoveredId' | 'setSelectedId'>;
@@ -46,13 +46,15 @@ export const WorkspacePopovers: React.FC<WorkspacePopoversProps> = ({ documentTi
   const { activeThemeIds, setTool, toolColors } = styles;
   const { applyTextMark, createNoteForSelection, createReactionForSelection } = marking;
   const { chooseSelectionTheme, createSelectionTheme } = themePicker;
-  const { annotations } = marks;
+  const { shown: annotations } = marks;
   const { deleteAnnotation, startEditing, updateAnnotation } = mutations;
   const { editing, markRect, popoverTopInset, selectedMark } = geometry;
   const { pendingSelection, selectionAnchor, setSelectionAnchor, setHoveredId, setSelectedId } = selection;
   const { currentPage, layoutSettled, pageCount, scrollRef } = view;
   const { activeFocus, setActiveFocus, isLoaded } = status;
   const { markLinksFor, scrollToAnnotation } = extras;
+  // Words under a black-out are not copied.
+  const copyable = (pendingSelection ?? []).map((g) => g.shown ?? g.quote).filter(Boolean).join(' ');
   return (
   <>
       {/* Stepping through the marks the reader came here to find. Reads from live annotation
@@ -126,10 +128,10 @@ export const WorkspacePopovers: React.FC<WorkspacePopoversProps> = ({ documentTi
           onThemeChange={chooseSelectionTheme}
           onCreateTheme={themeStore ? createSelectionTheme : undefined}
           onCopyQuote={
-            pendingSelection?.length
+            pendingSelection?.length && copyable
               ? () =>
                   copyText(
-                    formatQuoteRef(pendingSelection.map((g) => g.quote).join(' '), documentTitle, { kind: 'page', page: pendingSelection[0].page })
+                    formatQuoteRef(copyable, documentTitle, { kind: 'page', page: pendingSelection[0].page })
                   )
               : undefined
           }

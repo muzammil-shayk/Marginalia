@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blackoutsByPage, exportedNoteText, redactionScale, touchesBlackout } from './redaction';
+import { blackoutsByPage, exportedNoteText, redactionScale, shownMarks, touchesBlackout } from './redaction';
 import type { Annotation } from '../annotationModel';
 
 const mark = (extra: Partial<Annotation>): Annotation => ({ id: 'm', page: 1, kind: 'highlight', color: '#000', themeIds: [], createdAt: '', ...extra });
@@ -36,4 +36,30 @@ test('a highlight over blacked-out words loses its quote in a redacted export, k
 test('the page picture is about 2400 px on its long side', () => {
   assert.equal(Math.round(redactionScale({ width: 595, height: 842 }) * 842), 2400);
   assert.equal(Math.round(redactionScale({ width: 842, height: 595 }) * 842), 2400);
+});
+
+test('a note or reaction written about blacked-out words touches the black-out, wherever it sits', () => {
+  const note = mark({ id: 'n', kind: 'note', box: { x: 0.7, y: 0.8, w: 0.2, h: 0.1 }, anchorRects: [{ x: 0.2, y: 0.205, w: 0.1, h: 0.02 }], quote: 'the secret', text: 'mine' });
+  assert.equal(touchesBlackout(note, [words]), true);
+  assert.equal(touchesBlackout({ ...note, anchorRects: [{ x: 0.2, y: 0.6, w: 0.1, h: 0.02 }] }, [words]), false);
+});
+
+test('a freehand black-out covers the width of its stroke', () => {
+  const thick = { ...pen, page: 1, weight: 0.04 };
+  assert.equal(touchesBlackout(mark({ rects: [{ x: 0.15, y: 0.11, w: 0.1, h: 0.02 }], quote: 'q' }), [thick]), true);
+  assert.equal(touchesBlackout(mark({ rects: [{ x: 0.15, y: 0.14, w: 0.1, h: 0.02 }], quote: 'q' }), [thick]), false);
+});
+
+test('marks are shown without words under a black-out, and with them again once it is gone', () => {
+  const over = mark({ id: 'h', rects: [{ x: 0.2, y: 0.205, w: 0.1, h: 0.02 }], quote: 'the secret', text: 'my note' });
+  const apart = mark({ id: 'a', rects: [{ x: 0.2, y: 0.6, w: 0.1, h: 0.02 }], quote: 'other words' });
+  const shown = shownMarks([words, over, apart]);
+  assert.deepEqual(shown.map((m) => [m.id, m.quote, m.text, m.wordsHidden]), [
+    ['w', undefined, undefined, undefined],
+    ['h', undefined, 'my note', true],
+    ['a', 'other words', undefined, undefined]
+  ]);
+  assert.equal(over.quote, 'the secret', 'the stored mark is untouched');
+  assert.equal(shown[2], apart);
+  assert.deepEqual(shownMarks([over, apart]), [over, apart]);
 });

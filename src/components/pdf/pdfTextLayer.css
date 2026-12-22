@@ -74,6 +74,11 @@
   color: transparent;
 }
 
+/* Words under a black-out (hiddenLayer.ts): left out of a native copy. */
+.marginalia-text-layer hidden-words {
+  user-select: none;
+}
+
 /*
  * Line breaks must not be selectable, or the gaps between lines pick up a tint of their own.
  */

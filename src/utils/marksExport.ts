@@ -20,8 +20,7 @@ import { pruneLinks } from './markLinks';
 import { themeIdsOf } from './markThemes';
 import { plural } from './plural';
 import type { ParagraphLayout } from './pastedText';
-import { isBlackout } from '../components/pdf/annotationModel';
-import { blackoutsByPage, touchesBlackout } from '../components/pdf/export/redaction';
+import { hiddenWordIds } from '../components/pdf/export/redaction';
 import type { Annotation as PdfMark } from '../components/pdf/annotationModel';
 
 export interface ExportDocument {
@@ -162,13 +161,10 @@ function pdfEntries(entries: StoredEntry[], themes: Theme[]): ExportMark[] {
  * black-out tool, so only PDF marks (with a page) are affected.
  */
 export function withoutHiddenWords(annotations: StoredEntry[]): StoredEntry[] {
-  const pdf = annotations.filter((a) => isNum(a.page)) as unknown as PdfMark[];
-  const byPage = blackoutsByPage(pdf);
-  if (!byPage.size) return annotations;
+  const hidden = hiddenWordIds(annotations.filter((a) => isNum(a.page)) as unknown as PdfMark[]);
+  if (!hidden.size) return annotations;
   return annotations.map((a) => {
-    if (!isNum(a.page) || a.quote === undefined) return a;
-    const mark = a as unknown as PdfMark;
-    if (!isBlackout(mark) && !touchesBlackout(mark, byPage.get(a.page) ?? [])) return a;
+    if (!hidden.has(a.id)) return a;
     const { quote: _hidden, ...rest } = a;
     return rest as StoredEntry;
   });

@@ -33,6 +33,8 @@ import { setAiEnabled } from "./src/services/aiGate";
 import { wordWindow, markSearchHits } from "./searchSnippet";
 import { mainThemeId, themeIdsOf } from "./src/utils/markThemes";
 import { withSafeColors, withoutHiddenWords } from "./src/utils/marksExport";
+import { shownText } from "./src/services/shownText";
+import { tidyHidden } from "./src/components/pdf/hiddenText";
 import { isValidOcrPage, type OcrPage } from "./src/utils/ocrWords";
 
 /**
@@ -401,8 +403,11 @@ app.get("/api/documents/search", async (req, res) => {
         });
       }
 
-      const haystack = doc.text.toLowerCase();
       const titleHit = meta.title.toLowerCase().includes(needle);
+      if (!titleHit && !doc.text.toLowerCase().includes(needle)) continue;
+      // Only for a book with a hit: words under a black-out neither match nor show.
+      const text = await shownText(doc);
+      const haystack = text.toLowerCase();
       const firstIdx = haystack.indexOf(needle);
       if (!titleHit && firstIdx === -1) continue;
 
@@ -416,8 +421,8 @@ app.get("/api/documents/search", async (req, res) => {
       // A window of surrounding text so the reader can see the term in context, not just
       // that some match exists somewhere in the document.
       const snippetStart = firstIdx === -1 ? 0 : Math.max(0, firstIdx - 60);
-      const snippet = wordWindow(doc.text, snippetStart, snippetStart + 200,
-        firstIdx === -1 ? undefined : [firstIdx, firstIdx + needle.length]);
+      const snippet = tidyHidden(wordWindow(text, snippetStart, snippetStart + 200,
+        firstIdx === -1 ? undefined : [firstIdx, firstIdx + needle.length]));
 
       results.push({ kind: "document", id: meta.id, title: meta.title, format: meta.format, snippet, matches });
     }

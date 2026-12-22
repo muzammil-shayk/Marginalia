@@ -7,7 +7,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore
 import { useDocumentFind } from '../../FindBar';
 import { UserSettings } from '../../../types';
 import { Annotation, annotationBounds, asPdfMarks } from '../annotationModel';
-import { blackoutsByPage } from '../export/redaction';
+import { blackoutsByPage, WORDS_HIDDEN } from '../export/redaction';
 import { excerpt, useMarksArchive } from '../../MarksArchive';
 import type { LinkOption, MarkLinks } from '../MarkProperties';
 import { linkMarks, linkedIds, unlinkMarks } from '../../../utils/markLinks';
@@ -18,6 +18,8 @@ import type { PdfNavigation } from './usePdfNavigation';
 import { ocrStore } from '../ocr/usePageOcr';
 import { ocrPageText } from '../../../utils/ocrWords';
 import { pageSearchText, unreadScanPages } from '../ocrView';
+import { hasReadableText } from '../textMarking';
+import { hiddenRanges, maskRanges, ocrGlyphs, pageGlyphs, type TextRange } from '../hiddenText';
 import { pageElementAt } from './pageElement';
 import type { PdfCollapse } from './PdfCollapsed';
 
@@ -28,7 +30,7 @@ export interface UseWorkspaceExtrasDeps {
   onAddThemes: ((themes: UserSettings["activeThemes"]) => void) | undefined;
   saver: DebouncedSaver<Annotation[]>;
   settings: UserSettings;
-  marks: Pick<WorkspaceMarks, 'annotations' | 'resetAnnotations' | 'setAnnotations'>;
+  marks: Pick<WorkspaceMarks, 'annotations' | 'shown' | 'resetAnnotations' | 'setAnnotations'>;
   selection: Pick<WorkspaceSelection, 'editingId' | 'setHoveredId' | 'setSelectedId'>;
   view: Pick<WorkspaceView, 'setShowNotes' | 'currentPage' | 'pdf' | 'scrollRef' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'fileUrl' | 'setFailure' | 'setIsExporting'>;
@@ -38,7 +40,7 @@ export interface UseWorkspaceExtrasDeps {
 
 export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   const { docId, documentTitle, isDark, onAddThemes, saver, settings } = deps;
-  const { annotations, resetAnnotations, setAnnotations } = deps.marks;
+  const { annotations, shown, resetAnnotations, setAnnotations } = deps.marks;
   const { editingId, setHoveredId, setSelectedId } = deps.selection;
   const { currentPage, pdf, scrollRef, setShowNotes, viewMode } = deps.view;
   const { fileUrl, setFailure, setIsExporting } = deps.status;
@@ -162,7 +164,8 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
    * Pages with words blacked out: asked first whether to remove the hidden text too (a true
    * redaction) or keep it underneath, said plainly (BlackoutExportDialog).
    */
-  const blackoutPages = useMemo(() => blackoutsByPage(annotations).size, [annotations]);
+  const blackouts = useMemo(() => blackoutsByPage(annotations), [annotations]);
+  const blackoutPages = blackouts.size;
   const [askRedact, setAskRedact] = useState(false);
   const handleExport = useCallback(async () => {
     if (blackoutPages) setAskRedact(true);
@@ -200,6 +203,42 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     setPageTexts(null);
     setRawTexts(null);
   }, [pdf]);
+  /** Where each blacked-out page hides words of its own text; null while that is being worked out. */
+  const [hiddenOn, setHiddenOn] = useState<{ blackouts: typeof blackouts; pages: Map<number, { ranges: TextRange[]; aspect: number }> } | null>(null);
+  const searching = pageTexts !== null;
+  useEffect(() => {
+    if (!searching || !pdf || !blackouts.size) return;
+    let cancelled = false;
+    void Promise.all(
+      [...blackouts].map(async ([n, marks]) => {
+        try {
+          const page = await pdf.getPage(n);
+          const view = page.getViewport({ scale: 1 });
+          const content = await page.getTextContent();
+          const aspect = view.width / view.height;
+          return [n, { ranges: hiddenRanges(pageGlyphs(content.items, content.styles, view), marks, aspect), aspect }] as const;
+        } catch {
+          return [n, { ranges: [[0, Infinity]] as TextRange[], aspect: 1 }] as const;
+        }
+      })
+    ).then((pages) => {
+      if (!cancelled) setHiddenOn({ blackouts, pages: new Map(pages) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [searching, pdf, blackouts]);
+  /** What Find searches: every page without the words under its black-outs. */
+  const findTexts = useMemo(() => {
+    if (!pageTexts || !rawTexts || !blackouts.size) return pageTexts;
+    if (hiddenOn?.blackouts !== blackouts) return null;
+    return pageTexts.map((text, i) => {
+      const page = hiddenOn.pages.get(i + 1);
+      if (!page) return text;
+      const own = hasReadableText(rawTexts[i]);
+      return maskRanges(text, own ? page.ranges : hiddenRanges(ocrGlyphs(ocrStore.page(docId, i + 1).words), blackouts.get(i + 1)!, page.aspect));
+    });
+  }, [pageTexts, rawTexts, blackouts, hiddenOn, docId]);
   const pageTextLayer = (i: number) =>
     scrollRef.current?.querySelector(`[data-page-number="${i + 1}"] .marginalia-text-layer`) ?? null;
   // A page can be drawn more than once: the book's hidden neighbours, strips when collapsed.
@@ -217,7 +256,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   };
   const find = useDocumentFind({
     enabled: Boolean(pdf) && !editingId,
-    units: pageTexts,
+    units: findTexts,
     unitElement: pageTextLayer,
     unitElements: pageTextLayers,
     shown: hitShown,
@@ -283,12 +322,12 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   // ── Linked marks ──
   const linkOption = (a: Annotation): LinkOption => ({
     id: a.id,
-    label: excerpt(a.quote || a.text || (isAreaHighlight(a) ? 'Area highlight' : a.kind)),
+    label: excerpt(a.quote || a.text || (a.wordsHidden && WORDS_HIDDEN) || (isAreaHighlight(a) ? 'Area highlight' : a.kind)),
     where: `p. ${a.page}`
   });
   const markLinksFor = (id: string): MarkLinks => {
     const linked = new Set(linkedIds(annotations, id));
-    const ordered = [...annotations].sort((x, y) => x.page - y.page);
+    const ordered = [...shown].sort((x, y) => x.page - y.page);
     return {
       linked: ordered.filter((a) => linked.has(a.id)).map(linkOption),
       candidates: ordered.filter((a) => a.id !== id).map(linkOption),

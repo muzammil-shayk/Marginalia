@@ -225,6 +225,8 @@ export type Annotation = {
   italic?: boolean;
   /** The document text the mark covers, captured so search and the notes list can show it. */
   quote?: string;
+  /** Never stored: a copy for showing whose quote is left out because a black-out covers it (`shownMarks`). */
+  wordsHidden?: true;
   /** The reader's own words. */
   text?: string;
   /**

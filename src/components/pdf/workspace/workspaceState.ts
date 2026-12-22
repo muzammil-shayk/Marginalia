@@ -12,18 +12,22 @@ import { useReadingProgress } from '../../../hooks/useReadingProgress';
 import { gateWhileBusy } from '../../../hooks/debouncedSaver';
 import { AnnotationFocus } from '../../../types';
 import { Annotation, FractionRect } from '../annotationModel';
+import { shownMarks } from '../export/redaction';
 import { useAnnotationHistory } from '../useAnnotationHistory';
 import { SelectionAnchor } from '../SelectionPopover';
 import { originalDocumentUrl, type PdfViewMode } from '../../../utils/documentStorage';
 import { DEFAULT_ZOOM } from './docState';
 
 export type SetState<T> = React.Dispatch<React.SetStateAction<T>>;
-export type PendingSelection = { page: number; rects: FractionRect[]; quote: string }[] | null;
+/** `shown`: the quote without words under a black-out, when the selection holds some. */
+export type PendingSelection = { page: number; rects: FractionRect[]; quote: string; shown?: string }[] | null;
 export type SaveState = 'idle' | 'saving' | 'saved';
 
 /** The marks, behind an undo history; every change is ignored while a page insert/delete runs. */
 export interface WorkspaceMarks {
   annotations: Annotation[];
+  /** The same marks for showing: no quote on those under a black-out (`shownMarks`). */
+  shown: Annotation[];
   setAnnotations: (next: Annotation[] | ((prev: Annotation[]) => Annotation[])) => void;
   resetAnnotations: (next: Annotation[]) => void;
   undo: () => void;
@@ -209,7 +213,8 @@ export function useWorkspaceState(docId: string, focus: AnnotationFocus | undefi
   const [fileVersion, setFileVersion] = useState(0);
   const fileUrl = `${originalDocumentUrl(docId, 'inline')}&v=${fileVersion}`;
 
-  const marks: WorkspaceMarks = { annotations, setAnnotations, resetAnnotations, undo, redo, canUndo, canRedo, pageOpBusyRef };
+  const shown = useMemo(() => shownMarks(annotations), [annotations]);
+  const marks: WorkspaceMarks = { annotations, shown, setAnnotations, resetAnnotations, undo, redo, canUndo, canRedo, pageOpBusyRef };
   const selection: WorkspaceSelection = {
     selectedId, setSelectedId, hoveredId, setHoveredId, editingId, setEditingId, draftText, setDraftText,
     pendingSelection, setPendingSelection, selectionAnchor, setSelectionAnchor, openSubmenuFor, setOpenSubmenuFor, submenuClosedAt

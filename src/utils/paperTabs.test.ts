@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Annotation } from '../components/pdf/annotationModel';
-import { farTabs, firstWords, hasTab, lineTabs, mergeRuns, placeTabs, tabMarks, tabThemes, tabThemesOf, tabWhere, themeTabs, type TabLook } from './paperTabs';
+import { farTabs, firstWords, hasTab, lineTabs, mergeRuns, placeTabs, tabMarks, tabThemes, tabThemesOf, tabWhere, tabWords, themeTabs, type TabLook } from './paperTabs';
 
 const look: TabLook = {
   themes: [
@@ -78,4 +78,11 @@ test('what a tab says', () => {
   assert.equal(tabWhere([mark(4, 0), mark(9, 0)], 'Paragraph'), 'Paragraphs 4–9, 2 marks');
   assert.equal(firstWords('one two, three four', 2), 'one two…');
   assert.equal(firstWords('one two', 2), 'one two');
+});
+
+test('a mark whose words are blacked out keeps its tab and says so instead of the words', () => {
+  const covered = mark(1, 0, [], { quote: undefined, wordsHidden: true });
+  assert.equal(hasTab(covered), true);
+  assert.equal(tabWords(covered), 'Hidden by a black-out');
+  assert.equal(tabWords({ ...covered, text: 'my note' }), 'my note');
 });

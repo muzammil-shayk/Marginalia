@@ -11,6 +11,8 @@
 import express, { Router } from 'express';
 import { catchAsyncErrors } from './asyncRoutes';
 import { getBackend, getDocument, getOriginal, getSettings, listDocuments } from './documentStore';
+import { shownText } from './shownText';
+import { tidyHidden } from '../components/pdf/hiddenText';
 import { cleanTerms, documentUnits, traceParagraphs, type MotifDocResult } from '../utils/motifTrace';
 import { buildClassPack, parseClassPack } from '../utils/classPack';
 import type { Theme } from '../utils/themes';
@@ -33,8 +35,18 @@ router.post('/motifs/trace', express.json({ limit: '1mb' }), async (req, res) =>
       if (only && !only.has(meta.id)) continue;
       const doc = await getDocument(meta.id);
       if (!doc) continue;
-      const { units, location } = documentUnits(doc.text, meta.format, doc.layout);
-      const hits = traceParagraphs(units, terms, 300);
+      const find = (text: string) => {
+        const { units, location } = documentUnits(text, meta.format, doc.layout);
+        return { location, hits: traceParagraphs(units, terms, 300) };
+      };
+      let { location, hits } = find(doc.text);
+      if (!hits.length) continue;
+      // Words under a black-out are neither traced nor quoted.
+      const text = await shownText(doc);
+      if (text !== doc.text) {
+        ({ location, hits } = find(text));
+        hits = hits.map((h) => ({ ...h, snippet: tidyHidden(h.snippet) }));
+      }
       if (hits.length === 300) truncated = true;
       if (!hits.length) continue;
       total += hits.length;

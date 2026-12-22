@@ -7,6 +7,7 @@
  */
 
 import { annotationBounds, isBlackout, type Annotation } from '../components/pdf/annotationModel';
+import { WORDS_HIDDEN } from '../components/pdf/export/redaction';
 import { isAreaHighlight } from './areaMark';
 import { plural } from './plural';
 
@@ -35,7 +36,7 @@ export interface PaperTab {
 }
 
 export const hasTab = (a: Annotation): boolean =>
-  !isBlackout(a) && Boolean(a.themeIds?.length || a.isTerminology || a.quote?.trim() || a.text?.trim() || isAreaHighlight(a));
+  !isBlackout(a) && Boolean(a.themeIds?.length || a.isTerminology || a.quote?.trim() || a.wordsHidden || a.text?.trim() || isAreaHighlight(a));
 
 /** The marks that get a tab, in reading order. */
 export const tabMarks = (marks: Annotation[]): Annotation[] =>
@@ -122,7 +123,7 @@ const KINDS: Partial<Record<Annotation['kind'], string>> = { ink: 'Pen stroke', 
 
 /** The words a mark stands for: the passage, else what the reader wrote, else what it is. */
 export const tabWords = (a: Annotation): string =>
-  (a.quote?.trim() || a.text?.trim() || (isAreaHighlight(a) ? 'Area highlight' : (KINDS[a.kind] ?? 'Mark'))).replace(/\s+/g, ' ');
+  (a.quote?.trim() || a.text?.trim() || (a.wordsHidden && WORDS_HIDDEN) || (isAreaHighlight(a) ? 'Area highlight' : (KINDS[a.kind] ?? 'Mark'))).replace(/\s+/g, ' ');
 
 /** The first `n` words, with an ellipsis when there were more. */
 export function firstWords(text: string, n: number): string {

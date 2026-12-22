@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { quoteFromFragments, unreadableSelectionPage, type TextFragment } from './selectionText';
+import { quoteFromFragments, visibleQuote, unreadableSelectionPage, type TextFragment } from './selectionText';
 
 /** One fragment per pdf.js span, as a PDF lays them out: x, width; one line unless `y` is given. */
 const frag = (text: string, x: number, w: number, y = 100, h = 20): TextFragment => ({ text, x, y, w, h });
@@ -49,4 +49,12 @@ test('a drag that selected only unreadable characters on a page with text is rep
   // Nothing on the page was selected.
   assert.equal(unreadableSelectionPage([{ page: 3, quote: '', rects: 0, noText: false }]), null);
   assert.equal(unreadableSelectionPage([]), null);
+});
+
+test('a selection over blacked-out words is copied without them, and marked with them', () => {
+  const at = (text: string, x: number, hidden?: true) => ({ text, x, y: 0, w: 10, h: 10, hidden });
+  const parts = [at('the ', 0), at('crimson', 10, true), at(' letter', 20)];
+  assert.equal(quoteFromFragments(parts), 'the crimson letter');
+  assert.equal(visibleQuote(parts), 'the letter');
+  assert.equal(visibleQuote([at('crimson', 0, true)]), '');
 });

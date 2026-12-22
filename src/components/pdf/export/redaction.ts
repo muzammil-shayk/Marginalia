@@ -26,19 +26,58 @@ export function blackoutsByPage(annotations: readonly Annotation[]): Map<number,
   return out;
 }
 
-const overlaps = (a: FractionRect, b: FractionRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/**
+ * What a black-out covers, as boxes: a freehand one as its stroke is painted, thickness included
+ * (`aspect`, the page's width over its height, turns that thickness into a fraction of the height).
+ */
+export function coverRects(b: Annotation, aspect = 1): FractionRect[] {
+  if (b.kind !== 'ink' || !b.points?.length) return b.rects?.length ? b.rects : [annotationBounds(b)].filter((r): r is FractionRect => Boolean(r));
+  const rx = (b.weight ?? 0.02) / 2;
+  const ry = rx * aspect;
+  const out: FractionRect[] = [];
+  b.points.forEach((p, i) => {
+    const q = b.points![Math.max(0, i - 1)];
+    // In short steps, so a slanted stroke is not taken for the whole rectangle around it.
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) / 0.01));
+    const [dx, dy] = [(p.x - q.x) / steps, (p.y - q.y) / steps];
+    for (let k = 0; k < steps; k++) {
+      out.push({ x: q.x + dx * k + Math.min(0, dx) - rx, y: q.y + dy * k + Math.min(0, dy) - ry, w: Math.abs(dx) + 2 * rx, h: Math.abs(dy) + 2 * ry });
+    }
+  });
+  return out;
+}
+
+export const overlaps = (a: FractionRect, b: FractionRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
  * Whether another mark on the page touches a black-out. Its quote (the marked words) is then left
- * out of a redacted export, or the words could survive in the mark's note in the PDF.
+ * out of a redacted export, or the words could survive in the mark's note in the PDF. A note or
+ * reaction counts by the passage it was written about too, wherever it sits itself.
  */
 export function touchesBlackout(a: Annotation, blackouts: readonly Annotation[]): boolean {
   if (isBlackout(a)) return false;
   const boxes = a.rects?.length ? a.rects : [annotationBounds(a)].filter((r): r is FractionRect => Boolean(r));
-  return blackouts.some((b) => {
-    const bb = annotationBounds(b);
-    return Boolean(bb) && boxes.some((r) => overlaps(r, bb!));
-  });
+  const own = [...boxes, ...(a.anchorRects ?? [])];
+  return blackouts.some((b) => coverRects(b).some((c) => own.some((r) => overlaps(r, c))));
+}
+
+/** The marks whose quote may hold words under a black-out: the black-outs themselves and every mark touching one. */
+export function hiddenWordIds(annotations: readonly Annotation[]): Set<string> {
+  const byPage = blackoutsByPage(annotations);
+  return new Set(annotations.filter((a) => a.quote && byPage.has(a.page) && (isBlackout(a) || touchesBlackout(a, byPage.get(a.page)!))).map((a) => a.id));
+}
+
+/** Said in place of a mark's words while they are under a black-out. */
+export const WORDS_HIDDEN = 'Hidden by a black-out';
+
+/**
+ * The marks as the open PDF shows them: copies without their quote, flagged `wordsHidden`, for
+ * those over a black-out. For showing only, never to be saved: the stored marks keep their words,
+ * so removing the black-out brings them back.
+ */
+export function shownMarks(annotations: Annotation[]): Annotation[] {
+  const hidden = hiddenWordIds(annotations);
+  return hidden.size ? annotations.map((a) => (hidden.has(a.id) ? { ...a, quote: undefined, wordsHidden: true as const } : a)) : annotations;
 }
 
 /** The words a mark's PDF note carries: its own text, and its quote unless that may be hidden. */

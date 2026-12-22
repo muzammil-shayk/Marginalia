@@ -10,14 +10,14 @@ import { pageElementAt } from './pageElement';
 
 export interface UseMarkGeometryDeps {
   focusMode: boolean;
-  marks: Pick<WorkspaceMarks, 'annotations'>;
+  marks: Pick<WorkspaceMarks, 'shown'>;
   selection: Pick<WorkspaceSelection, 'editingId' | 'selectedId'>;
   view: Pick<WorkspaceView, 'scale' | 'scrollRef' | 'showNotes'>;
 }
 
 export function useMarkGeometry(deps: UseMarkGeometryDeps) {
   const { focusMode } = deps;
-  const { annotations } = deps.marks;
+  const { shown: annotations } = deps.marks;
   const { editingId, selectedId } = deps.selection;
   const { scale, scrollRef, showNotes } = deps.view;
 

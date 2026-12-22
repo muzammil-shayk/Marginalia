@@ -12,9 +12,14 @@
 export interface TextPiece {
   /** Characters this piece adds to the unit's text. */
   length: number;
-  /** A text node, or null for a synthetic piece (the space a `<br>` stands for). */
+  /** A text node, or null for a synthetic piece (the space a `<br>` stands for) or hidden words. */
   node: Text | null;
+  /** Words under a PDF black-out: they count, so places stay true, but are never matched. */
+  hidden?: true;
 }
+
+/** Wraps the words under a black-out in a PDF page's text layer (`pdf/hiddenLayer.ts`). */
+export const HIDDEN_TAG = 'hidden-words';
 
 export interface NodeOffset {
   node: Text;
@@ -58,7 +63,8 @@ export function readPieces(root: Element): TextPiece[] {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (n.nodeType === Node.TEXT_NODE) {
       const t = n as Text;
-      if (t.data.length) pieces.push({ length: t.data.length, node: t });
+      if (t.parentElement?.tagName.toLowerCase() === HIDDEN_TAG) pieces.push({ length: t.data.length, node: null, hidden: true });
+      else if (t.data.length) pieces.push({ length: t.data.length, node: t });
     } else if ((n as Element).tagName === 'BR') {
       pieces.push({ length: 1, node: null });
     }
@@ -66,7 +72,7 @@ export function readPieces(root: Element): TextPiece[] {
   return pieces;
 }
 
-export const piecesText = (pieces: TextPiece[]) => pieces.map((p) => (p.node ? p.node.data : ' ')).join('');
+export const piecesText = (pieces: TextPiece[]) => pieces.map((p) => (p.node ? p.node.data : p.hidden ? '█'.repeat(p.length) : ' ')).join('');
 
 export function rangeFor(pieces: TextPiece[], start: number, end: number): Range | null {
   const span = locateSpan(pieces, start, end);

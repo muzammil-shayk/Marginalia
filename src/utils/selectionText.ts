@@ -8,6 +8,8 @@
  * commonplace book. Clipping to a PDF page's text layer keeps only that page's words (and boxes).
  */
 
+import { HIDDEN_TAG } from '../components/findHighlight';
+
 /** The part of `range` inside `root`, or null when the selection does not reach it. */
 export function clippedRange(range: Range, root: Element): Range | null {
   if (!range.intersectsNode(root)) return null;
@@ -26,6 +28,8 @@ export interface TextFragment {
   y: number;
   w: number;
   h: number;
+  /** Under a black-out: marked with the rest, never copied. */
+  hidden?: true;
 }
 
 /** Glyphs a PDF gives no Unicode for come through as C0 control characters; tab and newline stay. */
@@ -53,6 +57,9 @@ export function quoteFromFragments(fragments: TextFragment[]): string {
     .trim();
 }
 
+/** The quote without the words under a black-out, for copying. */
+export const visibleQuote = (fragments: TextFragment[]): string => quoteFromFragments(fragments.filter((f) => !f.hidden));
+
 /** The selected part of each text node in `range`, in document order, with its element's box. */
 export function rangeFragments(range: Range): TextFragment[] {
   const root = range.commonAncestorContainer;
@@ -65,7 +72,7 @@ export function rangeFragments(range: Range): TextFragment[] {
     const end = node === range.endContainer ? range.endOffset : node.data.length;
     const box = node.parentElement?.getBoundingClientRect();
     if (!box || end <= start) continue;
-    out.push({ text: node.data.slice(start, end), x: box.left, y: box.top, w: box.width, h: box.height });
+    out.push({ text: node.data.slice(start, end), x: box.left, y: box.top, w: box.width, h: box.height, hidden: node.parentElement!.closest(HIDDEN_TAG) ? true : undefined });
     if (n === root) break;
   }
   return out;

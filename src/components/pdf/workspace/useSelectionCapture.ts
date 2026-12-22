@@ -8,9 +8,10 @@ import React, { useEffect, useCallback, useState } from 'react';
 import { UserSettings } from '../../../types';
 import { FractionRect, PdfTool, isTextAnchored, mergeRectsIntoLines, rectToFraction } from '../annotationModel';
 import { isTypingTarget } from '../workspaceKeys';
-import { clippedRange, quoteFromFragments, rangeFragments, unreadableSelectionPage } from '../../../utils/selectionText';
+import { HIDDEN_TAG } from '../../findHighlight';
+import { clippedRange, quoteFromFragments, rangeFragments, unreadableSelectionPage, visibleQuote } from '../../../utils/selectionText';
 import { blackoutMarks } from '../textMarking';
-import type { WorkspaceMarks, WorkspaceSelection } from './workspaceState';
+import type { PendingSelection, WorkspaceMarks, WorkspaceSelection } from './workspaceState';
 import type { PdfToolStyles } from './usePdfToolStyles';
 
 export interface UseSelectionCaptureDeps {
@@ -80,7 +81,7 @@ export function useSelectionCapture(deps: UseSelectionCaptureDeps) {
      * scrolled over a page could add rects). Clipping the range to each text layer keeps exactly
      * the page's words and their boxes, one mark per page for a drag across a page break.
      */
-    const groups: { page: number; rects: FractionRect[]; quote: string }[] = [];
+    const groups: NonNullable<PendingSelection> = [];
     const seen: { page: number; quote: string; rects: number; noText: boolean }[] = [];
     for (const pageEl of Array.from(document.querySelectorAll<HTMLElement>('[data-page-number]'))) {
       const layer = pageEl.querySelector('.marginalia-text-layer');
@@ -88,17 +89,41 @@ export function useSelectionCapture(deps: UseSelectionCaptureDeps) {
       const strip = pageEl.closest('.pdf-band');
       const clip = whole && strip ? inSight(whole, layer!, strip) : whole;
       if (!clip) continue;
-      const quote = quoteFromFragments(rangeFragments(clip));
+      const fragments = rangeFragments(clip);
+      const quote = quoteFromFragments(fragments);
       // Zero-area rects are emitted for collapsed line ends and would render as invisible slivers
       // that are impossible to click or erase.
       const rects = Array.from(clip.getClientRects()).filter((r) => r.width >= 0.5 && r.height >= 0.5);
       seen.push({ page: Number(pageEl.dataset.pageNumber), quote, rects: rects.length, noText: pageEl.dataset.noText !== undefined });
       if (!quote || rects.length === 0) continue;
       const pageBox = pageEl.getBoundingClientRect();
-      groups.push({ page: Number(pageEl.dataset.pageNumber), rects: mergeRectsIntoLines(rects).map((r) => rectToFraction(r, pageBox)), quote });
+      groups.push({ page: Number(pageEl.dataset.pageNumber), rects: mergeRectsIntoLines(rects).map((r) => rectToFraction(r, pageBox)), quote, ...(fragments.some((f) => f.hidden) ? { shown: visibleQuote(fragments) } : {}) });
     }
     return { groups: groups.length ? groups : null, unreadable: unreadableSelectionPage(seen) };
   }, []);
+
+  // Words under a black-out are never copied, nor dragged out as text.
+  useEffect(() => {
+    const holdsHidden = () => {
+      const sel = window.getSelection();
+      const range = sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+      return Boolean(range) && Array.from(document.querySelectorAll(HIDDEN_TAG)).some((el) => range!.intersectsNode(el));
+    };
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || !holdsHidden()) return;
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', (readSelection()?.groups ?? []).map((g) => g.shown ?? g.quote).filter(Boolean).join('\n'));
+    };
+    const onDragStart = (e: DragEvent) => {
+      if ((e.target as Node).nodeType === Node.TEXT_NODE && holdsHidden()) e.preventDefault();
+    };
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('dragstart', onDragStart);
+    return () => {
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('dragstart', onDragStart);
+    };
+  }, [readSelection]);
 
   /**
    * Remembers the selection on mouse release, and marks it straight away when a text tool is

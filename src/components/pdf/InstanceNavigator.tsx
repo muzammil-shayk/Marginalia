@@ -16,6 +16,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, X } from '../icons';
 import { AnnotationFocus } from '../../types';
 import { Annotation, annotationBounds } from './annotationModel';
+import { WORDS_HIDDEN } from './export/redaction';
 import { groupHeads, type TextMark } from '../../utils/textMarks';
 
 /**
@@ -50,13 +51,14 @@ export function matchingAnnotations<T extends Annotation | TextMark>(
  * The words a mark stands for.
  *
  * Text-anchored marks store the passage they cover (`quote`); a sticky note stores what the
- * reader wrote. A shape or a stroke has neither, so it is named by what it is and where.
+ * reader wrote, words under a black-out are not named. A shape or a stroke has neither, so it is named by what it is and where.
  */
-function preview(a: Annotation): string {
+export function preview(a: Annotation): string {
   const quote = typeof a.quote === 'string' ? a.quote.trim() : '';
   if (quote) return quote;
   const text = typeof a.text === 'string' ? a.text.trim() : '';
   if (text) return text;
+  if (a.wordsHidden) return WORDS_HIDDEN;
   return `${a.kind.charAt(0).toUpperCase()}${a.kind.slice(1)} on page ${a.page}`;
 }
 

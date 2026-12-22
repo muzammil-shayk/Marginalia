@@ -9,6 +9,7 @@ import type { WorkspaceSelection, WorkspaceView } from './workspaceState';
 import type { MarkMutations } from './useMarkMutations';
 import type { MarkGeometry } from './useMarkGeometry';
 import type { PageEdits } from './usePageEdits';
+import { WORDS_HIDDEN } from '../export/redaction';
 import { noteKeySaves } from '../workspaceKeys';
 
 export interface WorkspaceDialogsProps {
@@ -44,12 +45,12 @@ export const WorkspaceDialogs: React.FC<WorkspaceDialogsProps> = ({ isDark, muta
                 {editing.kind === 'note' ? 'Note' : editing.kind === 'text' ? 'Text box' : 'Comment'} · page {editing.page}
               </h3>
             </div>
-            {editing.quote && (
+            {(editing.quote || editing.wordsHidden) && (
               <p
                 className="text-[12px] italic text-stone-600 dark:text-stone-400 border-l-2 pl-2.5 line-clamp-3"
                 style={{ borderLeftColor: editing.color }}
               >
-                &ldquo;{editing.quote}&rdquo;
+                {editing.quote ? <>&ldquo;{editing.quote}&rdquo;</> : WORDS_HIDDEN}
               </p>
             )}
             <textarea
