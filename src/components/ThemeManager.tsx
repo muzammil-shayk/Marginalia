@@ -3,11 +3,12 @@
  * delete (confirmed). Works through a `ThemeStore`, the same one the pop-over's "+ New theme" uses.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { listStoredDocuments } from '../utils/documentStorage';
 import { themeUsage } from '../utils/themes';
 import { plural } from '../utils/plural';
-import { Check, Palette, Plus, Sparkles, Trash2 } from './icons';
+import { Check, Plus } from './icons';
+import { ThemeFlag } from './ui/ThemeFlag';
 import { THEME_COLOR_PALETTES, nextFreeColor, type PaletteName, type ThemeStore } from './themeStore';
 
 const PALETTES = Object.keys(THEME_COLOR_PALETTES) as PaletteName[];
@@ -75,7 +76,8 @@ export const PalettePicker: React.FC<{ value: string; onPick: (hex: string) => v
 
 type Mode = { kind: 'idle' } | { kind: 'recolor' | 'rename' | 'delete'; id: string } | { kind: 'create' };
 
-export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({ store, isDark }) => {
+/** `children`: rows that belong under the list (Settings puts terminology there). */
+export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean; children?: React.ReactNode }> = ({ store, children }) => {
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [draft, setDraft] = useState('');
   const [draftColor, setDraftColor] = useState('#52796f');
@@ -101,79 +103,53 @@ export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({
     setError(null);
   };
   const close = () => open({ kind: 'idle' });
-  const commitRename = (id: string) => {
+  // What closed a row's form is gone with it, so focus would fall to the page: put it on `to`.
+  const sectionRef = useRef<HTMLElement>(null);
+  const back = useRef<string | null>(null);
+  const done = (to: string) => {
+    back.current = to;
+    close();
+  };
+  const rowButton = (id: string, n: number) => `[data-theme-row="${id}"] button:nth-of-type(${n})`;
+  const NEW = '[data-new-theme]';
+  useEffect(() => {
+    if (mode.kind !== 'idle' || !back.current) return;
+    sectionRef.current?.querySelector<HTMLElement>(back.current)?.focus();
+    back.current = null;
+  }, [mode]);
+  // `keyed`: Enter or Escape. A blur means focus is already on its way elsewhere.
+  const commitRename = (id: string, keyed = false) => {
+    const finish = () => (keyed ? done(rowButton(id, 1)) : close());
     const current = store.themes.find((t) => t.id === id);
-    if (!current || draft.trim() === current.name) return close();
+    if (!current || draft.trim() === current.name) return finish();
     const r = store.rename(id, draft);
     if ('error' in r) setError(r.error);
-    else close();
+    else finish();
   };
   const submitCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const r = store.create(draft, draftColor);
     if ('error' in r) setError(r.error);
-    else close();
+    else done(NEW);
   };
 
-  const field = `w-full border rounded-xl px-3 py-2 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-gold ${
-    isDark ? 'bg-night-5 border-stone-700 text-paper placeholder:text-stone-400' : 'bg-stone-50 border-stone-300 text-stone-900 placeholder:text-stone-500'
-  }`;
-  const iconBtn = 'p-1.5 rounded-lg text-muted hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer';
-
   return (
-    <section
-      id="settings-active-themes-section"
-      aria-labelledby="theme-manager-title"
-      className={`p-5 rounded-2xl border ${isDark ? 'bg-night-3 border-stone-800 text-stone-100' : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'}`}
-    >
-      <div className="flex items-center justify-between mb-4">
-        <h3 id="theme-manager-title" className="flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-muted" />
-          <span className="caps font-spine text-muted">Themes</span>
-        </h3>
-        <button
-          type="button"
-          onClick={() => open({ kind: 'create' }, '', nextFreeColor(store.themes))}
-          disabled={mode.kind === 'create'}
-          className="rounded-full caps font-spine caps-sm px-3 py-1.5 flex items-center gap-1 text-gold dark:text-gold hover:bg-gold/10 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New theme
-        </button>
-      </div>
+    <section ref={sectionRef} id="settings-active-themes-section" aria-labelledby="theme-manager-title" className="set-section">
+      <h2 id="theme-manager-title" className="title-hand">
+        Themes
+      </h2>
+      <p className="set-note mb-2">Each theme has a colour and its own cut of tab, so close colours can still be told apart.</p>
 
-      <ul className="space-y-2">
-        {store.themes.map((theme) => {
+      <ul>
+        {store.themes.map((theme, index) => {
           const recoloring = mode.kind === 'recolor' && mode.id === theme.id;
           const renaming = mode.kind === 'rename' && mode.id === theme.id;
           const deleting = mode.kind === 'delete' && mode.id === theme.id;
           return (
-            <li
-              key={theme.id}
-              className={`rounded-xl border transition-colors ${
-                recoloring || deleting
-                  ? isDark
-                    ? 'bg-night-4 border-gold'
-                    : 'bg-paper-2 border-gold'
-                  : isDark
-                    ? 'bg-night-1 border-stone-800/80'
-                    : 'bg-stone-50 border-stone-200/80'
-              }`}
-            >
-              <div className="flex items-center gap-3 p-2">
-                <button
-                  type="button"
-                  onClick={() => (recoloring ? close() : open({ kind: 'recolor', id: theme.id }))}
-                  aria-label={`Change the colour of ${theme.name}`}
-                  aria-expanded={recoloring}
-                  className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full cursor-pointer group"
-                >
-                  <span
-                    className="w-5 h-5 rounded-full border border-black/10 dark:border-white/25 transition-transform duration-150 ease-out group-hover:scale-110"
-                    style={{ backgroundColor: theme.color }}
-                  />
-                </button>
-                <div className="flex-1 min-w-0">
+            <li key={theme.id} data-theme-row={theme.id} className="border-t border-[var(--line)]">
+              <div className="flex items-center gap-2 min-h-11 py-1">
+                <ThemeFlag color={theme.color} cut={index} />
+                <div className="flex-1 min-w-0 pl-1">
                   {renaming ? (
                     <input
                       autoFocus
@@ -186,57 +162,52 @@ export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({
                       }}
                       onBlur={() => commitRename(theme.id)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') commitRename(theme.id);
+                        if (e.key === 'Enter') {
+                          e.preventDefault(); // else the same Enter presses the button focus lands on
+                          commitRename(theme.id, true);
+                        }
                         if (e.key === 'Escape') {
                           e.stopPropagation();
-                          close();
+                          done(rowButton(theme.id, 1));
                         }
                       }}
-                      className={field}
+                      className="field"
                     />
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => open({ kind: 'rename', id: theme.id }, theme.name)}
-                      title="Rename"
-                      className="block max-w-full truncate text-left text-[14px] font-medium cursor-text hover:underline decoration-dotted underline-offset-4"
-                    >
+                    <span className="block truncate" title={theme.name}>
                       {theme.name}
-                    </button>
+                    </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => (recoloring ? close() : open({ kind: 'recolor', id: theme.id }))}
-                  aria-label={`Recolour ${theme.name}`}
-                  title="Recolour"
-                  className={`${iconBtn} ${recoloring ? 'text-gold dark:text-gold' : ''}`}
-                >
-                  <Palette className="w-4 h-4" />
+                <button type="button" onClick={() => open({ kind: 'rename', id: theme.id }, theme.name)} aria-label={`Rename ${theme.name}`} className="btn plain small">
+                  Rename
+                </button>
+                <button type="button" onClick={() => (recoloring ? close() : open({ kind: 'recolor', id: theme.id }))} aria-label={`Change the colour of ${theme.name}`} aria-expanded={recoloring} className="btn plain small">
+                  Colour
                 </button>
                 <button
                   type="button"
                   onClick={() => open({ kind: 'delete', id: theme.id })}
                   disabled={only}
                   aria-label={`Delete ${theme.name}`}
-                  title={only ? 'At least one theme is needed' : 'Delete'}
-                  className={`${iconBtn} hover:text-red-600 dark:hover:text-red-300 disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent`}
+                  title={only ? 'At least one theme is needed' : undefined}
+                  className="btn plain small"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  Delete
                 </button>
               </div>
 
               {renaming && error && (
-                <p role="alert" className="px-3 pb-2 -mt-1 text-[12px] text-red-700 dark:text-red-300">
+                <p role="alert" className="field-error pb-2">
                   {error}
                 </p>
               )}
 
               {recoloring && (
-                <div className="px-3 pb-3 pt-1 border-t border-stone-200 dark:border-stone-700/60">
+                <div className="pb-3 max-w-sm">
                   <div className="flex items-center justify-between py-2">
-                    <span className="caps font-spine caps-sm text-muted">Colour for {theme.name}</span>
-                    <button type="button" onClick={close} className="rounded-full caps font-spine caps-sm px-3 py-1 text-muted hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer">
+                    <span className="set-note">Colour for {theme.name}</span>
+                    <button type="button" onClick={() => done(rowButton(theme.id, 2))} className="btn small">
                       Done
                     </button>
                   </div>
@@ -245,24 +216,25 @@ export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({
               )}
 
               {deleting && (
-                <div role="alertdialog" aria-label={`Delete ${theme.name}?`} className="px-3 pb-3 pt-2 border-t border-stone-200 dark:border-stone-700/60 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[12.5px] text-muted">
-                    Delete <span className="font-semibold text-ink dark:text-paper">{theme.name}</span>?{' '}
+                <div role="alertdialog" aria-label={`Delete ${theme.name}?`} className="set-row pb-3">
+                  <p className="set-note">
+                    Delete <span className="font-semibold text-[var(--text)]">{theme.name}</span>?{' '}
                     {usage
                       ? `${plural(usage, 'mark')} across My Collections ${usage === 1 ? 'is' : 'are'} filed under it. They keep their colour and show as Untitled.`
                       : 'Marks filed under it keep their colour.'}
                   </p>
-                  <div className="flex items-center gap-1.5">
-                    <button type="button" autoFocus onClick={close} className="rounded-full caps font-spine caps-sm px-3 py-1.5 text-muted hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer">
+                  <div className="flex items-center gap-2">
+                    <button type="button" autoFocus onClick={() => done(rowButton(theme.id, 3))} className="btn small">
                       Keep
                     </button>
                     <button
                       type="button"
                       onClick={() => {
+                        const next = store.themes[index + 1] ?? store.themes[index - 1];
                         store.remove(theme.id);
-                        close();
+                        done(next ? rowButton(next.id, 1) : NEW);
                       }}
-                      className="rounded-full caps font-spine caps-sm px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white dark:bg-red-300 dark:hover:bg-red-200 dark:text-stone-900 cursor-pointer"
+                      className="btn small danger"
                     >
                       Delete
                     </button>
@@ -273,11 +245,12 @@ export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({
           );
         })}
       </ul>
+      {children}
 
-      {mode.kind === 'create' && (
-        <form onSubmit={submitCreate} className="mt-4 pt-4 border-t border-stone-200 dark:border-stone-700/60 space-y-3">
+      {mode.kind === 'create' ? (
+        <form onSubmit={submitCreate} className="mt-3 pt-3 border-t border-[var(--line)] max-w-sm space-y-3">
           <label className="block space-y-1">
-            <span className="caps font-spine caps-sm text-muted">New theme name</span>
+            <span>New theme name</span>
             <input
               autoFocus
               value={draft}
@@ -289,29 +262,34 @@ export const ThemeManager: React.FC<{ store: ThemeStore; isDark: boolean }> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   e.stopPropagation();
-                  close();
+                  done(NEW);
                 }
               }}
               placeholder="e.g. Ethics, Memory, Open questions"
-              className={field}
+              className="field"
             />
           </label>
           {error && (
-            <p role="alert" className="text-[12px] text-red-700 dark:text-red-300">
+            <p role="alert" className="field-error">
               {error}
             </p>
           )}
           <PalettePicker value={draftColor} onPick={setDraftColor} label="New theme colour" />
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button type="button" onClick={close} className="rounded-full caps font-spine px-4 py-2 text-[12px] text-muted hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer">
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={() => done(NEW)} className="btn plain">
               Cancel
             </button>
-            <button type="submit" className="rounded-full caps font-spine px-4 py-2 text-[12px] bg-accent hover:bg-accent-hover text-on-accent flex items-center gap-1.5 cursor-pointer">
+            <button type="submit" className="btn primary">
               <span className="w-2.5 h-2.5 rounded-full border border-white/40" style={{ backgroundColor: draftColor }} />
               Create theme
             </button>
           </div>
         </form>
+      ) : (
+        <button type="button" data-new-theme onClick={() => open({ kind: 'create' }, '', nextFreeColor(store.themes))} className="btn small mt-3">
+          <Plus />
+          New theme
+        </button>
       )}
     </section>
   );

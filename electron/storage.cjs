@@ -217,7 +217,7 @@ function refuseOtherLibrary(ours, theirs, to) {
   if (theirBooks.size && ![...theirBooks].some((id) => ourBooks.has(id))) {
     throw new Error(
       `Another Marginalia library, with other books, is already in:\n${to}\nTwo libraries cannot be mixed. To open that one, choose ` +
-        'that folder in Settings and pick “Start Empty Here”: its books will be there. To move this one, choose an empty folder.'
+        'that folder in Settings and pick “Use That Folder As It Is”: its books will be there. To move this one, choose an empty folder.'
     );
   }
 }

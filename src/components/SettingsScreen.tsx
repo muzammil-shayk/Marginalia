@@ -10,7 +10,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Sparkles, Check, HardDrive, FolderOpen, Loader2, Info, RotateCcw } from './icons';
+import { Check, FolderOpen, Loader2, Info, RotateCcw } from './icons';
 import { Screen, TransitionType, UserSettings } from '../types';
 import { markManualUpdateCheck } from './UpdatePrompt';
 import { ThemeManager } from './ThemeManager';
@@ -32,7 +32,7 @@ import {
 } from '../utils/documentStorage';
 import { plural } from '../utils/plural';
 import { SettingsAbout } from './settings/SettingsAbout';
-import { SettingsReading } from './settings/SettingsReading';
+import { SettingsReading, CustomColors, TerminologyRow } from './settings/SettingsReading';
 
 interface SettingsScreenProps {
   settings: UserSettings;
@@ -179,7 +179,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     if (!bridge) return;
     await changeFolder(
       () => bridge.resetStorageDir(),
-      () => 'Storage folder restored to the default location.'
+      () => 'Your documents are back in the default folder.'
     );
   };
 
@@ -222,223 +222,44 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <main className="font-serif flex-1 px-5 py-4 pb-24 md:pb-8 max-w-md md:max-w-2xl mx-auto w-full space-y-6">
-      {/* Title */}
-      <h2 className="title-hand title-hand-rule text-[44px] text-stone-900 dark:text-paper">
-        Settings
-      </h2>
+    <main className="screen" tabIndex={-1}>
+      <header className="app-drag page-head">
+        <h1 className="title-hand">Settings</h1>
+      </header>
 
-      {/* PROFILE — just the name that signs annotations. There is no account behind this. */}
-      <section
-        id="settings-profile-section"
-        className={`p-5 rounded-2xl border transition-all ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <span className="caps font-spine text-muted block mb-4">
-          PROFILE
-        </span>
+      <div className="form-col">
+        <SettingsReading onUpdateSettings={onUpdateSettings} settings={settings} />
 
-        <div className="space-y-1.5">
-          <label htmlFor="settings-name" className="text-[13px] font-medium text-stone-700 dark:text-stone-300">
-            Your name
-          </label>
-          <input
-            id="settings-name"
-            type="text"
-            value={settings.name}
-            onChange={(e) => onUpdateSettings((p) => ({ ...p, name: e.target.value }))}
-            placeholder="Reader"
-            className={`w-full border rounded-xl px-4 py-3 text-[14px] focus:outline-none focus:ring-1 focus:ring-gold ${
-              isDark
-                ? 'bg-night-5 border-stone-700/80 text-paper placeholder-stone-500'
-                : 'bg-stone-50 border-stone-300/80 text-stone-900 placeholder-stone-400'
-            }`}
-          />
-          <p className="text-[12px] text-muted leading-snug">
-            Signs the notes and annotations you write. Stays on this computer.
+        {/* THEMES: list, create, rename, recolour, delete (ThemeManager). */}
+        <ThemeManager store={themeStore} isDark={isDark}>
+          <TerminologyRow settings={settings} onUpdateSettings={onUpdateSettings} />
+        </ThemeManager>
+
+        <CustomColors MAX_CUSTOM_COLORS={MAX_CUSTOM_COLORS} handleAddCustomColor={handleAddCustomColor} handleRemoveCustomColor={handleRemoveCustomColor} handleUpdateCustomColor={handleUpdateCustomColor} settings={settings} />
+
+        {/* STORAGE — where documents actually live on disk. */}
+        <section id="settings-storage-section" aria-labelledby="storage-heading" className="set-section">
+          <h2 id="storage-heading" className="title-hand">
+            Storage
+          </h2>
+          <p className="set-note">
+            Documents folder. Documents, their original files and your marks are kept here. Reading, annotating and tagging never
+            leave this computer.
+            {storage && storage.retentionDays > 0 && <> Documents are deleted automatically after {storage.retentionDays} days.</>}
           </p>
-        </div>
-      </section>
-
-      {/* AI FEATURES — optional and off by default; the key is asked for only once they are on. */}
-      <section
-        id="settings-ai-section"
-        className={`p-5 rounded-2xl border transition-all ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <div className="flex items-center gap-1.5 mb-4">
-          <Sparkles className="w-3.5 h-3.5 text-muted" />
-          <span className="caps font-spine text-muted">
-            AI FEATURES (OPTIONAL)
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div className="max-w-prose">
-            <h4 className="text-[13px] font-medium text-stone-900 dark:text-paper">AI features</h4>
-            <p className="text-[12px] text-muted leading-snug">
-              Off by default. Marginalia works fully without them, and nothing is sent anywhere.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={aiOn}
-            aria-label="AI features"
-            disabled={aiSaving}
-            onClick={() => void toggleAi()}
-            className={`w-11 h-6 shrink-0 rounded-full transition-colors relative cursor-pointer disabled:opacity-60 ${
-              aiOn ? 'bg-gold' : 'bg-stone-300 dark:bg-stone-700'
-            }`}
-          >
-            <span
-              className={`w-5 h-5 rounded-full shadow-xs absolute top-0.5 transition-transform ${
-                aiOn ? 'right-0.5 bg-paper dark:bg-night' : 'left-0.5 bg-white dark:bg-stone-300'
-              }`}
-            />
-          </button>
-        </div>
-
-        {aiOn && (
-        <div className="space-y-3 pt-4 mt-4 border-t border-stone-200 dark:border-stone-700/50">
-          <p className="text-[12.5px] text-stone-600 dark:text-stone-400 leading-relaxed max-w-prose">
-            AI features need a Google Gemini key. It is stored on this computer, beside your
-            library, and is sent to Google only when you press an AI button.{' '}
-            Create a free one at{' '}
-            <span className="font-spine text-[12px] text-stone-800 dark:text-stone-200">
-              aistudio.google.com/apikey
-            </span>
-            .
+          <p className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 break-all select-text" title={storage?.location}>
+            {storage?.location || 'Locating…'}
           </p>
-
-          <div className="flex items-center gap-2 text-[12px]">
-            <span
-              className={`w-2 h-2 rounded-full ${geminiConfig?.configured ? 'bg-gold' : 'bg-stone-300 dark:bg-stone-700'}`}
-            />
-            <span className="text-stone-600 dark:text-stone-400">
-              {geminiConfig === null
-                ? 'Checking…'
-                : geminiConfig.configured
-                  ? geminiConfig.source === 'environment'
-                    ? 'A key is set in this device’s environment.'
-                    : 'A key is saved on this computer.'
-                  : 'No key set.'}
-            </span>
-          </div>
-
-          <label className="block space-y-1">
-            <span className="text-[12px] font-medium text-stone-700 dark:text-stone-300">
-              {geminiConfig?.configured ? 'Replace the key' : 'API key'}
-            </span>
-            <input
-              type="password"
-              value={geminiKeyDraft}
-              onChange={(e) => setGeminiKeyDraft(e.target.value)}
-              placeholder={geminiConfig?.configured ? '••••••••••••••••' : 'Paste your Gemini API key'}
-              spellCheck={false}
-              autoComplete="off"
-              className={`w-full px-3 py-2 rounded-xl border text-[12.5px] font-spine focus:outline-none focus:ring-1 focus:ring-gold ${
-                isDark
-                  ? 'bg-night border-stone-800 text-stone-100'
-                  : 'bg-white border-stone-200 text-stone-900'
-              }`}
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <span className="text-[12px] font-medium text-stone-700 dark:text-stone-300">
-              Model{' '}
-              <span className="font-normal text-muted">
-                (leave as it is unless a model is retired)
-              </span>
-            </span>
-            <input
-              type="text"
-              value={geminiModelDraft}
-              onChange={(e) => setGeminiModelDraft(e.target.value)}
-              placeholder={geminiConfig?.model ?? 'gemini-flash-latest'}
-              spellCheck={false}
-              className={`w-full px-3 py-2 rounded-xl border text-[12.5px] font-spine focus:outline-none focus:ring-1 focus:ring-gold ${
-                isDark
-                  ? 'bg-night border-stone-800 text-stone-100'
-                  : 'bg-white border-stone-200 text-stone-900'
-              }`}
-            />
-          </label>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void persistGeminiConfig()}
-              disabled={geminiSaving || (!geminiKeyDraft.trim() && !geminiModelDraft.trim())}
-              className="px-4 py-2 rounded-full bg-accent caps font-spine hover:bg-accent-hover text-on-accent text-[12.5px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default transition-colors"
-            >
-              {geminiSaving ? 'Saving…' : 'Save'}
-            </button>
-            {geminiConfig?.source === 'settings' && (
-              <button
-                type="button"
-                onClick={() => void persistGeminiConfig({ clear: true })}
-                disabled={geminiSaving}
-                className="px-3 py-2 rounded-xl text-[12.5px] text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer transition-colors"
-              >
-                Remove key
-              </button>
-            )}
-            {geminiSaved && <span className="text-[12px] text-gold dark:text-gold">Saved</span>}
-          </div>
-        </div>
-        )}
-      </section>
-
-      {/* STORAGE — where documents actually live on disk. */}
-      <section
-        id="settings-storage-section"
-        className={`p-5 rounded-2xl border transition-all ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <div className="flex items-center gap-1.5 mb-4">
-          <HardDrive className="w-3.5 h-3.5 text-muted" />
-          <span className="caps font-spine text-muted">
-            STORAGE
-          </span>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <span className="text-[12px] text-muted block mb-1">
-              Documents folder
-            </span>
-            <p
-              className={`text-[12.5px] font-spine break-all leading-snug rounded-xl px-3 py-2.5 ${
-                isDark ? 'bg-night-1 text-stone-300' : 'bg-stone-50 text-stone-700'
-              }`}
-              title={storage?.location}
-            >
-              {storage?.location || 'Locating…'}
-            </p>
-          </div>
-
           {libraryStats && (
-            <p className="text-[12px] text-muted">
-              {plural(libraryStats.count, 'document')} ·{' '}
-              {formatBytes(libraryStats.bytes)} of original files
+            <p className="set-note mt-1.5 tabular-nums">
+              {plural(libraryStats.count, 'document')} · {formatBytes(libraryStats.bytes)} of original files
             </p>
           )}
 
           {storageNotice && (
-            <p className="text-[12px] text-gold dark:text-gold flex items-center gap-1.5">
-              {storageNotice.warn ? <Info className="w-3.5 h-3.5 shrink-0" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
-              {storageNotice.text}
+            <p className="mt-2 flex items-start gap-1.5">
+              {storageNotice.warn ? <Info className="w-4 h-4 shrink-0 mt-0.5" /> : <Check className="w-4 h-4 shrink-0 mt-0.5" />}
+              <span className="min-w-0 [overflow-wrap:anywhere]">{storageNotice.text}</span>
             </p>
           )}
           {/* Outside #app-container, which is inert while the folder changes, so it is still announced. */}
@@ -451,61 +272,125 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             )}
 
           {bridge ? (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleChangeFolder()}
-                disabled={isChangingFolder}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-accent caps font-spine hover:bg-accent-hover text-on-accent text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {isChangingFolder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}
-                <span>Change Folder…</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void bridge.revealStorageDir()}
-                className="px-3.5 py-2 rounded-xl bg-stone-200/80 hover:bg-stone-300 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-[12.5px] font-semibold transition-colors cursor-pointer"
-              >
-                Show in {appInfo?.platform === 'darwin' ? 'Finder' : 'File Explorer'}
-              </button>
-              {appInfo && storage && storage.location !== appInfo.defaultStorageDir && (
+            <>
+              <div className="flex flex-wrap items-center gap-2 pt-3">
+                <button type="button" onClick={() => void handleChangeFolder()} disabled={isChangingFolder} className="btn">
+                  {isChangingFolder ? <Loader2 className="animate-spin" /> : <FolderOpen />}
+                  Change Folder…
+                </button>
+                <button type="button" onClick={() => void bridge.revealStorageDir()} className="btn">
+                  Show in {appInfo?.platform === 'darwin' ? 'Finder' : 'File Explorer'}
+                </button>
+              </div>
+              {/* The way home: always said, and one press when the library is elsewhere. */}
+              {appInfo && storage && (
+                <div className="set-row mt-2">
+                  <div>
+                    <h3>Default folder</h3>
+                    {storage.location === appInfo.defaultStorageDir ? (
+                      <small>Your documents are in the default folder.</small>
+                    ) : (
+                      <>
+                        <small className="[overflow-wrap:anywhere]">{appInfo.defaultStorageDir}</small>
+                        <small>Your documents move back with you.</small>
+                      </>
+                    )}
+                  </div>
+                  {storage.location !== appInfo.defaultStorageDir && (
+                    <button type="button" onClick={() => void handleResetFolder()} disabled={isChangingFolder} className="btn">
+                      <RotateCcw />
+                      Move Back to Default
+                    </button>
+                  )}
+                </div>
+              )}
+              <p className="set-note mt-2">
+                When you change folder, “Use That Folder As It Is” opens whatever library is already in it (none, if it is empty) and
+                moves nothing.
+              </p>
+            </>
+          ) : (
+            <p className="set-note pt-2">Choosing a folder needs the installed app. Set MARGINALIA_STORE_DIR to change it here.</p>
+          )}
+        </section>
+
+        {/* AI FEATURES — optional and off by default; the key is asked for only once they are on. */}
+        <section id="settings-ai-section" aria-labelledby="ai-heading" className="set-section">
+          <h2 id="ai-heading" className="title-hand">
+            AI features (optional)
+          </h2>
+          <div className="set-row">
+            <div>
+              <h3>AI features</h3>
+              <small>Off by default. Marginalia works fully without them, and nothing is sent anywhere.</small>
+            </div>
+            <button type="button" role="switch" aria-checked={aiOn} aria-label="AI features" disabled={aiSaving} onClick={() => void toggleAi()} className="switch" />
+          </div>
+
+          {aiOn && (
+            <div className="space-y-3 pt-2">
+              <p className="set-note max-w-prose">
+                AI features need a Google Gemini key. It is stored on this computer, beside your library, and is sent to Google only
+                when you press an AI button. Create a free one at <span className="text-[var(--text)] select-text">aistudio.google.com/apikey</span>.
+              </p>
+              <p className="set-note">
+                {geminiConfig === null
+                  ? 'Checking…'
+                  : geminiConfig.configured
+                    ? geminiConfig.source === 'environment'
+                      ? 'A key is set in this device’s environment.'
+                      : 'A key is saved on this computer.'
+                    : 'No key set.'}
+              </p>
+              <label className="block space-y-1">
+                <span>{geminiConfig?.configured ? 'Replace the key' : 'API key'}</span>
+                <input
+                  type="password"
+                  value={geminiKeyDraft}
+                  onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                  placeholder={geminiConfig?.configured ? '••••••••••••••••' : 'Paste your Gemini API key'}
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="field"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span>
+                  Model <span className="text-[var(--muted)]">(leave as it is unless a model is retired)</span>
+                </span>
+                <input
+                  type="text"
+                  value={geminiModelDraft}
+                  onChange={(e) => setGeminiModelDraft(e.target.value)}
+                  placeholder={geminiConfig?.model ?? 'gemini-flash-latest'}
+                  spellCheck={false}
+                  className="field"
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleResetFolder()}
-                  disabled={isChangingFolder}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-muted hover:text-stone-800 dark:hover:text-stone-200 text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  onClick={() => void persistGeminiConfig()}
+                  disabled={geminiSaving || (!geminiKeyDraft.trim() && !geminiModelDraft.trim())}
+                  className="btn primary"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Use Default</span>
+                  {geminiSaving ? 'Saving…' : 'Save'}
                 </button>
-              )}
+                {geminiConfig?.source === 'settings' && (
+                  <button type="button" onClick={() => void persistGeminiConfig({ clear: true })} disabled={geminiSaving} className="btn">
+                    Remove key
+                  </button>
+                )}
+                <span role="status" className="set-note">
+                  {geminiSaved ? 'Saved' : ''}
+                </span>
+              </div>
             </div>
-          ) : (
-            <p className="text-[12px] text-muted leading-snug flex items-start gap-1.5">
-              <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
-              <span>
-                Choosing a folder needs the installed app. Set MARGINALIA_STORE_DIR to change it
-                here.
-              </span>
-            </p>
           )}
+        </section>
 
-          <p className="text-[12px] text-muted leading-snug pt-1 border-t border-stone-200 dark:border-stone-700/50">
-            Everything — documents, their original files and your annotations — is kept in this
-            folder on this computer. Reading, annotating and tagging never leave it.
-            {storage && storage.retentionDays > 0 && (
-              <> Documents are deleted automatically after {storage.retentionDays} days.</>
-            )}
-          </p>
-        </div>
-      </section>
-
-      <SettingsReading MAX_CUSTOM_COLORS={MAX_CUSTOM_COLORS} handleAddCustomColor={handleAddCustomColor} handleRemoveCustomColor={handleRemoveCustomColor} handleUpdateCustomColor={handleUpdateCustomColor} isDark={isDark} onUpdateSettings={onUpdateSettings} settings={settings} />
-
-      {/* THEMES: list, create, rename, recolour, delete (ThemeManager). */}
-      <ThemeManager store={themeStore} isDark={isDark} />
-
-      <SettingsAbout appInfo={appInfo} autoUpdateEnabled={autoUpdateEnabled} bridge={bridge} expandedLegalDoc={expandedLegalDoc} handleCheckForUpdates={handleCheckForUpdates} handleToggleAutoUpdate={handleToggleAutoUpdate} isDark={isDark} onOpenChangelog={onOpenChangelog} onShowTutorial={onShowTutorial} setExpandedLegalDoc={setExpandedLegalDoc} updateStatus={updateStatus} />
+        <SettingsAbout appInfo={appInfo} autoUpdateEnabled={autoUpdateEnabled} bridge={bridge} expandedLegalDoc={expandedLegalDoc} handleCheckForUpdates={handleCheckForUpdates} handleToggleAutoUpdate={handleToggleAutoUpdate} onOpenChangelog={onOpenChangelog} onShowTutorial={onShowTutorial} setExpandedLegalDoc={setExpandedLegalDoc} updateStatus={updateStatus} />
+      </div>
     </main>
   );
 };

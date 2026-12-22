@@ -443,15 +443,15 @@ ipcMain.handle('marginalia:choose-storage-dir', oneAtATime(async () => {
   if (hasExisting) {
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'question',
-      buttons: ['Move My Documents', 'Start Empty Here', 'Cancel'],
+      buttons: ['Move My Documents', 'Use That Folder As It Is', 'Cancel'],
       defaultId: 0,
       cancelId: 2,
       message: 'Move your existing documents to the new folder?',
       detail:
         'Moving copies every document, original file and annotation across, then puts the old ' +
         `copies in ${TRASH}. ` +
-        'Starting empty leaves the old folder untouched — those documents ' +
-        'will simply no longer appear in Marginalia.'
+        'Using the folder as it is opens whatever library is already in it (none, if it is empty). ' +
+        'The old folder is left untouched, and its documents no longer appear in Marginalia.'
     });
     if (response === 2) return { changed: false };
     if (response === 0) return moveLibrary(chosen);

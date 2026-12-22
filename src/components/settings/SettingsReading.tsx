@@ -1,218 +1,138 @@
 /**
- * Settings: reading preferences, the reader's own ink colours and the terminology colour (moved
- * verbatim from SettingsScreen).
+ * Settings: reading preferences, the reader's own ink colours and the terminology colour.
  */
 
 import React from 'react';
-import { ChevronDown, Plus, X, Droplet, Tag } from '../icons';
+import { ChevronDown, Plus, X } from '../icons';
 import { UserSettings } from '../../types';
+import { ThemeFlag } from '../ui/ThemeFlag';
 
-export interface SettingsReadingProps {
-  MAX_CUSTOM_COLORS: 8;
+type Update = (updater: (prev: UserSettings) => UserSettings) => void;
+
+export const SettingsReading: React.FC<{ onUpdateSettings: Update; settings: UserSettings }> = ({ onUpdateSettings, settings }) => (
+  <section id="settings-reading-preferences-section" aria-labelledby="reading-heading" className="set-section !border-t-0 !pt-0">
+    <h2 id="reading-heading" className="title-hand">
+      Reading
+    </h2>
+    <div className="set-row">
+      <div>
+        <h3>Dark Mode</h3>
+        <small>Switch to a darker theme for low-light environments</small>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={settings.darkMode}
+        aria-label="Dark mode"
+        onClick={() => onUpdateSettings((p) => ({ ...p, darkMode: !p.darkMode }))}
+        className="switch"
+      />
+    </div>
+    <div className="set-row">
+      <div>
+        <h3>Typography</h3>
+        <small>For the text of EPUB, DOCX and TXT documents</small>
+      </div>
+      <span className="pick">
+        <select aria-label="Typography" value={settings.typography} onChange={(e) => onUpdateSettings((p) => ({ ...p, typography: e.target.value }))}>
+          <option value="Literata (Default)">Literata (Default)</option>
+          <option value="Newsreader">Newsreader</option>
+          <option value="System Serif">Georgia / Classic Serif</option>
+          <option value="Plus Jakarta Sans">Modern Sans-Serif</option>
+        </select>
+        <ChevronDown />
+      </span>
+    </div>
+    <div className="set-row">
+      <div>
+        <h3>Font Size</h3>
+        <small className="tabular-nums">{settings.fontSize}px</small>
+      </div>
+      <input
+        type="range"
+        aria-label="Font Size"
+        min={14}
+        max={26}
+        value={settings.fontSize}
+        onChange={(e) => onUpdateSettings((p) => ({ ...p, fontSize: Number(e.target.value) }))}
+        className="w-[260px] max-w-full accent-[var(--accent)] cursor-pointer"
+      />
+    </div>
+    <div id="settings-profile-section" className="set-row">
+      <label htmlFor="settings-name">
+        <h3>Your name</h3>
+        <small>Signs the notes and annotations you write. Stays on this computer.</small>
+      </label>
+      <input
+        id="settings-name"
+        type="text"
+        value={settings.name}
+        onChange={(e) => onUpdateSettings((p) => ({ ...p, name: e.target.value }))}
+        placeholder="Reader"
+        className="field"
+      />
+    </div>
+    {/* Sound (page turns, background sound) goes here: one `.set-row` each, like the rows above. */}
+  </section>
+);
+
+/** One colour, not a list: every terminology mark reads this setting live, so a change recolours them all. */
+export const TerminologyRow: React.FC<{ settings: UserSettings; onUpdateSettings: Update }> = ({ settings, onUpdateSettings }) => (
+  <div id="settings-terminology-section" className="set-row border-t border-[var(--line)]">
+    <div className="flex items-start gap-3">
+      <span className="mt-1">
+        <ThemeFlag color={settings.terminologyColor} cut="term" />
+      </span>
+      <span className="min-w-0">
+        <h3>Terminology</h3>
+        <small>The colour of every term, in every document, including those already marked.</small>
+      </span>
+    </div>
+    <span className="text-[12.5px] text-[var(--muted)] uppercase tabular-nums">{settings.terminologyColor}</span>
+    <label title="Click to change the terminology colour" className="swatch" style={{ backgroundColor: settings.terminologyColor }}>
+      <span className="sr-only">Terminology colour</span>
+      <input type="color" value={settings.terminologyColor} onChange={(e) => onUpdateSettings((p) => ({ ...p, terminologyColor: e.target.value }))} />
+    </label>
+  </div>
+);
+
+/** The reader's own ink colours, offered wherever a colour is picked. */
+export const CustomColors: React.FC<{
+  MAX_CUSTOM_COLORS: number;
   handleAddCustomColor: () => void;
   handleRemoveCustomColor: (index: number) => void;
   handleUpdateCustomColor: (index: number, color: string) => void;
-  isDark: boolean;
-  onUpdateSettings: (updater: (prev: UserSettings) => UserSettings) => void;
   settings: UserSettings;
-}
-
-export const SettingsReading: React.FC<SettingsReadingProps> = ({ MAX_CUSTOM_COLORS, handleAddCustomColor, handleRemoveCustomColor, handleUpdateCustomColor, isDark, onUpdateSettings, settings }) => (
-  <>
-      {/* READING PREFERENCES Section */}
-      <section
-        id="settings-reading-preferences-section"
-        className={`p-5 rounded-2xl border transition-all space-y-5 ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <span className="caps font-spine text-muted block">
-          READING PREFERENCES
-        </span>
-
-        {/* Typography */}
-        <div className="space-y-1.5">
-          <label className="text-[13px] font-medium text-stone-700 dark:text-stone-300">
-            Typography
-          </label>
-          <div className="relative">
-            <select
-              value={settings.typography}
-              onChange={(e) => onUpdateSettings((p) => ({ ...p, typography: e.target.value }))}
-              className={`w-full border rounded-xl px-4 py-3 text-[14px] appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-gold ${
-                isDark
-                  ? 'bg-night-5 border-stone-700/80 text-paper'
-                  : 'bg-stone-50 border-stone-300/80 text-stone-900'
-              }`}
-            >
-              <option value="Literata (Default)">Literata (Default)</option>
-              <option value="Newsreader">Newsreader</option>
-              <option value="System Serif">Georgia / Classic Serif</option>
-              <option value="Plus Jakarta Sans">Modern Sans-Serif</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-stone-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-        </div>
-
-        {/* Font Size Slider */}
-        <div className="space-y-2 pt-1 border-t border-stone-200 dark:border-stone-700/50">
-          <div className="flex justify-between items-center text-[13px]">
-            <span className="text-stone-700 dark:text-stone-300 font-medium">Font Size</span>
-            <span className="text-muted">{settings.fontSize}px</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-muted font-serif text-[12px]">TT</span>
-            <input
-              type="range"
-              min={14}
-              max={26}
-              value={settings.fontSize}
-              onChange={(e) => onUpdateSettings((p) => ({ ...p, fontSize: Number(e.target.value) }))}
-              className="flex-1 accent-gold h-1.5 bg-stone-200 dark:bg-stone-700 rounded-lg appearance-none cursor-pointer"
-            />
-            <span className="text-stone-700 dark:text-stone-400 font-serif text-[18px] font-semibold">TT</span>
-          </div>
-        </div>
-
-        {/* Dark Mode Toggle */}
-        <div className="flex items-center justify-between pt-3 border-t border-stone-200 dark:border-stone-700/50">
-          <div className="max-w-60">
-            <h4 className="text-[13px] font-medium text-stone-900 dark:text-paper">Dark Mode</h4>
-            <p className="text-[12px] text-muted leading-snug">
-              Switch to a darker theme for low-light environments
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.darkMode}
-            aria-label="Dark mode"
-            onClick={() => onUpdateSettings((p) => ({ ...p, darkMode: !p.darkMode }))}
-            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
-              settings.darkMode ? 'bg-gold' : 'bg-stone-300 dark:bg-stone-700'
-            }`}
-          >
-            <span
-              className={`w-5 h-5 rounded-full shadow-xs absolute top-0.5 transition-transform ${
-                settings.darkMode ? 'right-0.5 bg-paper dark:bg-night' : 'left-0.5 bg-white dark:bg-stone-300'
-              }`}
-            />
-          </button>
-        </div>
-
-      </section>
-
-      {/* The reader's own ink colours, offered wherever a colour is picked. */}
-      <section
-        id="settings-custom-colors-section"
-        className={`p-5 rounded-2xl border transition-all ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-1.5">
-            <Droplet className="w-3.5 h-3.5 text-muted" />
-            <span className="caps font-spine text-muted">
-              YOUR COLOURS
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleAddCustomColor}
-            disabled={(settings.customColors?.length ?? 0) >= MAX_CUSTOM_COLORS}
-            className="flex items-center gap-1 text-[12px] font-semibold text-gold dark:text-gold hover:underline cursor-pointer disabled:opacity-40 disabled:no-underline disabled:cursor-default"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add colour
-          </button>
-        </div>
-        <p className="text-[12px] text-muted mb-4">
-          These appear in every colour picker in the annotating workspace, next to your themes —
-          for ink that is just ink, without inventing a theme to justify it.
-        </p>
-
-        {settings.customColors?.length ? (
-          <div className="flex flex-wrap gap-2.5">
-            {settings.customColors.map((color, index) => (
-              <div key={index} className="relative group">
-                <label
-                  title="Click to change this colour"
-                  className="block w-11 h-11 rounded-xl border border-black/10 dark:border-white/15 cursor-pointer overflow-hidden shadow-xs"
-                  style={{ backgroundColor: color }}
-                >
-                  <input
-                    type="color"
-                    value={color}
-                    onChange={(e) => handleUpdateCustomColor(index, e.target.value)}
-                    className="opacity-0 w-full h-full cursor-pointer"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveCustomColor(index)}
-                  title="Remove this colour"
-                  aria-label={`Remove colour ${color}`}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-stone-800 dark:bg-stone-200 text-white dark:text-stone-900 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-                <span className="block mt-1 text-[10px] text-center tabular-nums text-muted uppercase">
-                  {color.replace('#', '')}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="p-4 rounded-xl border border-dashed border-stone-300 dark:border-stone-700 text-center">
-            <p className="text-[12px] text-muted">
-              No colours of your own yet. Add one and it will show up in every picker.
-            </p>
-          </div>
-        )}
-      </section>
-
-      {/* TERMINOLOGY — one colour, not a list: every terminology mark reads this setting live
-          rather than storing its own colour, so changing it here recolours every term already
-          marked, not just new ones. */}
-      <section
-        id="settings-terminology-section"
-        className={`p-5 rounded-2xl border transition-all ${
-          isDark
-            ? 'bg-night-3 border-stone-800 text-stone-100'
-            : 'bg-white border-stone-200/80 text-stone-900 shadow-xs'
-        }`}
-      >
-        <div className="flex items-center gap-1.5 mb-1">
-          <Tag className="w-3.5 h-3.5 text-muted" />
-          <span className="caps font-spine text-muted">
-            TERMINOLOGY
-          </span>
-        </div>
-        <p className="text-[12px] text-muted mb-4">
-          The colour every term you mark with the Terminology tool is shown in — across every
-          document. Change it here and every term already marked updates too.
-        </p>
-        <div className="flex items-center gap-3">
-          <label
-            title="Click to change the terminology colour"
-            className="block w-11 h-11 rounded-xl border border-black/10 dark:border-white/15 cursor-pointer overflow-hidden shadow-xs shrink-0"
-            style={{ backgroundColor: settings.terminologyColor }}
-          >
-            <input
-              type="color"
-              value={settings.terminologyColor}
-              onChange={(e) => onUpdateSettings((p) => ({ ...p, terminologyColor: e.target.value }))}
-              className="opacity-0 w-full h-full cursor-pointer"
-            />
-          </label>
-          <span className="text-[12.5px] font-spine tabular-nums text-muted uppercase">
-            {settings.terminologyColor}
-          </span>
-        </div>
-      </section>
-  </>
+}> = ({ MAX_CUSTOM_COLORS, handleAddCustomColor, handleRemoveCustomColor, handleUpdateCustomColor, settings }) => (
+  <section id="settings-custom-colors-section" aria-labelledby="colours-heading" className="set-section">
+    <h2 id="colours-heading" className="title-hand">
+      Your colours
+    </h2>
+    <p className="set-note mb-3">
+      These appear in every colour picker in the annotating workspace, next to your themes — for ink that is just ink, without
+      inventing a theme to justify it.
+    </p>
+    {settings.customColors?.length ? (
+      <ul className="flex flex-wrap gap-4 mb-3">
+        {settings.customColors.map((color, index) => (
+          <li key={index} className="flex items-center gap-1.5">
+            <label title="Click to change this colour" className="swatch" style={{ backgroundColor: color }}>
+              <span className="sr-only">Change colour {color}</span>
+              <input type="color" value={color} onChange={(e) => handleUpdateCustomColor(index, e.target.value)} />
+            </label>
+            <span className="text-[12px] text-[var(--muted)] uppercase tabular-nums">{color.replace('#', '')}</span>
+            <button type="button" onClick={() => handleRemoveCustomColor(index)} title="Remove this colour" aria-label={`Remove colour ${color}`} className="icon-btn small">
+              <X />
+            </button>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="text-[var(--muted)] mb-3">No colours of your own yet. Add one and it will show up in every picker.</p>
+    )}
+    <button type="button" onClick={handleAddCustomColor} disabled={(settings.customColors?.length ?? 0) >= MAX_CUSTOM_COLORS} className="btn small">
+      <Plus />
+      Add colour
+    </button>
+  </section>
 );

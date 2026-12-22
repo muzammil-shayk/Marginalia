@@ -61,6 +61,7 @@ const SAVE_FAILED_NOTICE =
   'Folder changed for this session, but the setting could not be saved; it will reset after restart.';
 const UNSAVED_NOTICE =
   'Your last changes could not be saved in the current folder, so it was not changed. Press the button again to change it without them.';
+const RUNNING_NOTICE = 'The folder is already being changed. Wait for that to finish, then try again.';
 const THREW_NOTICE = 'Something went wrong while changing the folder. The folder shown above is the one in use.';
 
 /** What Settings says after a change of folder, and whether to read the shown folder again. */
@@ -76,8 +77,8 @@ export async function folderNotice<R extends SwitchResult>(
     return { text: THREW_NOTICE, warn: true, reread: true };
   }
   if (!result.changed) {
-    const unsaved = result.error === 'unsaved';
-    return { text: unsaved ? UNSAVED_NOTICE : null, warn: unsaved, reread: false };
+    const text = result.error === 'unsaved' ? UNSAVED_NOTICE : result.error === 'move-running' ? RUNNING_NOTICE : null;
+    return { text, warn: text !== null, reread: false };
   }
   const saveFailed = result.error === 'config-save-failed';
   const text = [saveFailed ? SAVE_FAILED_NOTICE : done(result), result.settingsUnread && UNREAD_NOTICE].filter(Boolean).join(' ');

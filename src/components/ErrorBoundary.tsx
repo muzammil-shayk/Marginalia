@@ -1,5 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertCircle, RefreshCw, Home } from './icons';
+import { RefreshCw, Home } from './icons';
 
 interface Props {
   children: ReactNode;
@@ -39,32 +39,18 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.hasError) return this.props.children;
 
     return (
-      <div className="min-h-screen w-full flex items-center justify-center p-6 bg-paper-2 dark:bg-night-2 text-stone-900 dark:text-stone-100">
-        <div className="max-w-md w-full p-6 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xl text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-6 h-6" />
-          </div>
-          <div>
-            <h3 className="title-hand text-[28px]">Something went wrong</h3>
-            <p className="text-[13px] text-muted mt-1">
-              This screen ran into an unexpected problem. Your documents and annotations are safe
-              on disk — nothing was lost.
-            </p>
-            {/* The message itself, because a desktop user has no developer console to open. */}
-            {this.state.error?.message && (
-              <p className="mt-2 text-[11px] font-mono text-muted break-words">
-                {this.state.error.message}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={this.reset}
-              className="flex-1 py-2.5 px-4 rounded-full caps bg-stone-200 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Try Again</span>
+      <div className="screen min-h-screen grid place-items-center">
+        <div className="w-full max-w-md space-y-3">
+          <h3 className="title-hand text-[34px]">Something went wrong</h3>
+          <p className="text-[var(--text-2)]">
+            This screen ran into an unexpected problem. Your documents and annotations are safe on disk — nothing was lost.
+          </p>
+          {/* The message itself, because a desktop user has no developer console to open. */}
+          {this.state.error?.message && <p className="font-mono text-[11.5px] text-[var(--muted)] break-words">{this.state.error.message}</p>}
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button type="button" onClick={this.reset} className="btn">
+              <RefreshCw />
+              Try Again
             </button>
             <button
               type="button"
@@ -74,10 +60,10 @@ export class ErrorBoundary extends Component<Props, State> {
                 // in the desktop app a hard document load throws away all unsaved screen state.
                 this.props.onGoHome?.();
               }}
-              className="flex-1 py-2.5 px-4 rounded-full caps bg-accent hover:bg-accent-hover text-on-accent transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn primary"
             >
-              <Home className="w-4 h-4" />
-              <span>Go Home</span>
+              <Home />
+              Go Home
             </button>
           </div>
         </div>

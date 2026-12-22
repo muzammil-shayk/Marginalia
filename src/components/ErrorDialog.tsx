@@ -12,7 +12,8 @@
  */
 
 import React from 'react';
-import { AlertTriangle, RotateCcw } from './icons';
+import { RotateCcw } from './icons';
+import { Dialog } from './ui/Dialog';
 
 interface ErrorDialogProps {
   open: boolean;
@@ -30,80 +31,23 @@ export const ErrorDialog: React.FC<ErrorDialogProps> = ({
   message,
   onClose,
   onRetry
-}) => {
-  const primaryRef = React.useRef<HTMLButtonElement>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    // Focus the safe action, so Enter dismisses rather than silently repeating a failed request.
-    primaryRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center px-4 bg-black/60 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="error-dialog-title"
-        aria-describedby="error-dialog-message"
-        onClick={(e) => e.stopPropagation()}
-        className="ink-card w-full max-w-sm rounded-3xl p-5 shadow-2xl border space-y-4 bg-white border-stone-200 text-stone-900 dark:bg-night-3 dark:border-stone-700 dark:text-paper"
-      >
-        <div className="flex gap-3">
-          <span className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center bg-red-500/12 text-red-600 dark:text-red-400">
-            <AlertTriangle className="w-4.5 h-4.5" />
-          </span>
-          <div className="flex-1 min-w-0 space-y-1">
-            <h2
-              id="error-dialog-title"
-              className="title-hand text-[24px] text-stone-900 dark:text-paper"
-            >
-              {title}
-            </h2>
-            <p
-              id="error-dialog-message"
-              className="text-[12.5px] text-stone-600 dark:text-stone-400 leading-relaxed"
-            >
-              {message}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button
-            ref={primaryRef}
-            type="button"
-            onClick={onClose}
-            className={`px-4 py-2 rounded-xl text-[12.5px] font-semibold cursor-pointer transition-colors ${
-              onRetry
-                ? 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                : 'bg-accent text-on-accent hover:bg-accent-hover'
-            }`}
-          >
-            {onRetry ? 'Dismiss' : 'OK'}
+}) =>
+  open ? (
+    <Dialog title={title} titleId="error-dialog-title" describedBy="error-dialog-message" role="alertdialog" onClose={onClose}>
+      <p id="error-dialog-message" className="text-[var(--text-2)] [overflow-wrap:anywhere]">
+        {message}
+      </p>
+      <div className="dialog-foot">
+        {/* The safe action has focus, so Enter dismisses rather than repeating a failed request. */}
+        <button type="button" data-autofocus onClick={onClose} className={`btn ${onRetry ? 'plain' : 'primary'}`}>
+          {onRetry ? 'Dismiss' : 'OK'}
+        </button>
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="btn primary">
+            <RotateCcw />
+            Retry
           </button>
-          {onRetry && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent caps text-on-accent text-[12.5px] font-semibold hover:bg-accent-hover cursor-pointer transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Retry
-            </button>
-          )}
-        </div>
+        )}
       </div>
-    </div>
-  );
-};
+    </Dialog>
+  ) : null;

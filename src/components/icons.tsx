@@ -35,7 +35,6 @@ export {
   CaretRight as ChevronRight,
   X,
   Check,
-  CheckCircle as CheckCircle2,
   Plus,
   Minus,
 
@@ -51,9 +50,7 @@ export {
   Folder,
   FolderPlus,
   HardDrives as HardDrive,
-  UploadSimple as Upload,
   DownloadSimple as Download,
-  CloudArrowDown as DownloadCloud,
   Trash as Trash2,
   Copy,
   ClockCounterClockwise as History,
@@ -106,7 +103,6 @@ export {
   SquareHalfBottom as PanelBottom,
 
   // ── Status and meaning ──
-  Sparkle as Sparkles,
   CircleNotch as Loader2,
   WarningCircle as AlertCircle,
   Warning as AlertTriangle,
@@ -116,7 +112,6 @@ export {
   Lightbulb,
   Palette,
   Drop as Droplet,
-  Scales as Scale,
   Sliders,
   ChatText as MessageSquare,
   Lightning as Zap,

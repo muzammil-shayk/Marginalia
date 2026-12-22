@@ -261,6 +261,7 @@ test('a folder change is a warning unless it simply worked', async () => {
   assert.deepEqual(await folderNotice(async () => ({ changed: true }), done), { text: 'Moved.', warn: false, reread: true });
   assert.deepEqual(await folderNotice(async () => ({ changed: false }), done), { text: null, warn: false, reread: false });
   assert.equal((await folderNotice(async () => ({ changed: false, error: 'unsaved' }), done)).warn, true);
+  assert.match((await folderNotice(async () => ({ changed: false, error: 'move-running' }), done)).text ?? '', /already being changed/);
   assert.equal((await folderNotice(async () => ({ changed: true, error: 'config-save-failed' }), done)).warn, true);
   assert.equal((await folderNotice(async () => ({ changed: true, settingsUnread: true }), done)).warn, true);
 });

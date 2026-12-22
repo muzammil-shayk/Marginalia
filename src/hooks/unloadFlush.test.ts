@@ -7,9 +7,11 @@
  * saves run normally instead.
  */
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDebouncedSaver } from './debouncedSaver';
+import { createDebouncedSaver, type DebouncedSaver } from './debouncedSaver';
+import { switchLibrary } from './librarySwitch';
+import * as flush from './unloadFlush';
 import { flushAllPending, handleBeforeUnload, registerUnloadFlush, UnloadRequest } from './unloadFlush';
 
 function fakeEvent() {
@@ -127,4 +129,96 @@ test('second call lets the unload through: a save that keeps failing cannot bloc
   } finally {
     off();
   }
+});
+
+// Settings: registered like the mark savers, under every hold of a library switch.
+
+type Settings = { name: string };
+
+function settingsSetUp(t: TestContext) {
+  const saved: Settings[] = [];
+  const saver = createDebouncedSaver<Settings>({ save: async (s) => saved.push(s) > 0, delayMs: 60_000 });
+  t.after(flush.registerSettingsSaver(saver));
+  t.after(() => saver.cancel());
+  const unload = () => {
+    const sent: UnloadRequest[] = [];
+    const event = fakeEvent();
+    handleBeforeUnload(event, (r) => sent.push(r));
+    return sent;
+  };
+  const change = (name: string, read = true) => flush.scheduleSettings(saver, { name }, read);
+  const sentFor = (name: string) => ({ url: '/api/settings', body: JSON.stringify({ settings: { name } }) });
+  return { saved, saver, unload, change, sentFor };
+}
+
+const switchTo = (saver: DebouncedSaver<Settings>, during: () => void, readOk = true) =>
+  switchLibrary<Settings, { changed: boolean }>({
+    settings: saver,
+    change: async () => (during(), { changed: true }),
+    closeOld: () => {},
+    read: async () => (readOk ? { ok: true, settings: null } : { ok: false }),
+    adopt: () => {},
+    wait: async () => {}
+  });
+
+test('a settings change still waiting is sent on close and reload, and saved by the quit flush', async (t) => {
+  const w = settingsSetUp(t);
+  w.change('new theme');
+  assert.deepEqual(w.unload(), [w.sentFor('new theme')]);
+  w.change('quitting');
+  assert.equal(await flushAllPending(), true);
+  assert.deepEqual(w.saved, [{ name: 'quitting' }]);
+});
+
+test('settings: nothing is sent before they were read at launch', async (t) => {
+  const w = settingsSetUp(t);
+  w.change('defaults', false);
+  assert.deepEqual([w.unload(), await flushAllPending(), w.saved], [[], true, []]);
+  w.change('read');
+  assert.deepEqual(w.unload(), [w.sentFor('read')]);
+});
+
+test('settings: nothing is sent while the library switches, nor into the new library afterwards', async (t) => {
+  const w = settingsSetUp(t);
+  let during: UnloadRequest[] | null = null;
+  await switchTo(w.saver, () => {
+    w.change('old library');
+    during = w.unload();
+  });
+  assert.deepEqual([during, w.unload(), w.saved], [[], [], []]);
+  w.change('new library');
+  assert.deepEqual(w.unload(), [w.sentFor('new library')]);
+});
+
+test('settings: nothing is sent after they could not be read', async (t) => {
+  const w = settingsSetUp(t);
+  await switchTo(w.saver, () => {}, false);
+  w.change('blind');
+  assert.deepEqual([w.unload(), await flushAllPending(), w.saved], [[], false, []]);
+});
+
+test('marks are sent before settings, and settings that do not fit beside them never hold marks back', async (t) => {
+  const w = settingsSetUp(t);
+  const marks = createDebouncedSaver({ save: async (_: string) => true, delayMs: 60_000 });
+  t.after(registerUnloadFlush(marks, toRequest('a')));
+  marks.schedule('m');
+  w.change('s');
+  assert.deepEqual(w.unload().map((r) => r.url), ['/api/documents/a/annotations', '/api/settings']);
+
+  const big = 'm'.repeat(50_000);
+  marks.schedule(big);
+  w.saver.schedule({ name: 's'.repeat(20_000) });
+  const sent: UnloadRequest[] = [];
+  const event = fakeEvent();
+  // The first cancelled unload of this file may already be spent; either way the marks go at once.
+  handleBeforeUnload(event, (r) => sent.push(r));
+  assert.equal(sent[0].body, big);
+});
+
+test('settings too big for the unload budget are saved at once, not after the delay', async (t) => {
+  const w = settingsSetUp(t);
+  w.change('x'.repeat(40_000));
+  assert.equal(w.saver.pending(), null);
+  await w.saver.flush();
+  assert.equal(w.saved.length, 1);
 });

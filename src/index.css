@@ -195,8 +195,7 @@ main[data-annotation-surface] ::selection {
 /* ── The reference's type, app-wide ────────────────────────────────────────
    `caps`: small hand-lettered capitals for section labels and nav, as the
    shelf's labels. `caps-sm` for the tight spots (toolbars, badges) where 13px
-   would crowd. `title-hand`: a screen or dialog title in Caveat, with a gold
-   hand-drawn stroke under it. Caveat sits small, so titles run ~1.4x the
+   would crowd. `title-hand`: a screen or dialog title in Caveat. Caveat sits small, so titles run ~1.4x the
    serif size they replace. */
 .caps {
   font-family: var(--font-hand);
@@ -239,25 +238,6 @@ main[data-annotation-surface] ::selection {
 }
 .dark .ink-card {
   border-color: color-mix(in oklab, var(--color-paper) 70%, transparent);
-}
-
-.title-hand-rule {
-  position: relative;
-  display: inline-block;
-  padding-bottom: 0.32em;
-}
-
-.title-hand-rule::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: min(100%, 9em);
-  height: 0.28em;
-  background: var(--gold);
-  /* One wavering pen stroke, drawn once and stretched; the mask lets it take the theme's gold. */
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M2 6.5C30 3.2 58 7.6 92 5.1S160 2.6 198 5.4' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-  pointer-events: none;
 }
 
 /* No visible scrollbars anywhere in the app; scrolling itself is untouched (wheel, trackpad,
@@ -423,7 +403,7 @@ main[data-annotation-surface] ::selection {
 .upd-scrim {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 65; /* above every dialog veil (60) */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1264,6 +1244,193 @@ main[data-annotation-surface] ::selection {
     opacity: 0;
   }
 }
+/* Settings, Add Document and the dialogs: one reading column of ruled sections and label/control rows. */
+@layer components {
+  .form-col {
+    max-width: 760px;
+  }
+  .set-section {
+    padding: 18px 0 22px;
+    border-top: 1px solid var(--line);
+  }
+  .set-section > h2 {
+    margin-bottom: 8px;
+    font-size: 28px;
+  }
+  .set-section h3 {
+    font-weight: 600;
+  }
+  .set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    min-height: 44px;
+    padding: 6px 0;
+  }
+  .set-row > :first-child {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .set-row small {
+    display: block;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .set-row .field,
+  .set-row .pick {
+    width: 260px;
+  }
+  .set-row .pick select {
+    width: 100%;
+  }
+  .set-note {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  textarea.field {
+    height: auto;
+    padding: 9px 11px;
+    resize: vertical;
+  }
+  .switch {
+    flex: none;
+    position: relative;
+    width: 36px;
+    height: 21px;
+    border-radius: 11px;
+    background: var(--line-strong);
+    cursor: pointer;
+    transition: background-color 0.18s var(--ease-out);
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: transform 0.18s var(--ease-out);
+  }
+  .switch[aria-checked='true'] {
+    background: #3d6b52;
+  }
+  .dark .switch[aria-checked='true'] {
+    background: #7fae93;
+  }
+  .switch[aria-checked='true']::after {
+    transform: translateX(15px);
+  }
+  .switch:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .swatch {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .swatch input {
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .swatch:has(:focus-visible) {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+  .drop-zone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 18px;
+    padding: 24px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .drop-zone > div {
+    flex: 1 1 240px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .drop-zone:hover,
+  .drop-zone[data-dragging] {
+    border-color: var(--text);
+  }
+  .drop-zone[data-dragging] {
+    background: var(--nav-active-bg);
+  }
+  .list-row {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 6px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .list-row:hover {
+    background: var(--hover);
+  }
+
+  /* A tall dialog: fixed head and foot, the middle scrolls. */
+  .dialog.wide {
+    width: min(720px, 100%);
+  }
+  .dialog.sheet {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sheet-head > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .sheet-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px;
+  }
+  .sheet-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .results .pop-row {
+    align-items: flex-start;
+  }
+  .results .pop-row > span {
+    flex: 1;
+    white-space: normal;
+  }
+  .results .pop-row > .flag {
+    flex: none;
+    margin-top: 5px;
+  }
+}
+
 /* The toast is dark on light and light on dark, so its ring takes its own text colour. */
 :root:not([data-input='pointer']) .toast button:focus-visible {
   outline-color: currentColor;

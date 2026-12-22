@@ -50,7 +50,7 @@ async function launch(t: { after: (fn: () => Promise<void>) => void }) {
   return {
     ...state,
     trash,
-    /** `answer` is the button pressed in the question that follows: 0 moves, 1 starts empty. */
+    /** `answer` is the button pressed in the question that follows: 0 moves, 1 uses the folder as it is. */
     choose: (folder: string, answer = 0) => (Object.assign(state, { pick: folder, answer }), handlers.get('marginalia:choose-storage-dir')!()),
     reset: () => handlers.get('marginalia:reset-storage-dir')!(),
     inUse: () => handlers.get('marginalia:storage-dir')!()
@@ -162,6 +162,6 @@ test('a reset onto a library with other books is refused, and following the mess
   assert.equal((await app.choose(app.library, 1)).changed, true);
   assert.equal(await app.inUse(), app.library);
   const asked = app.dialogs[app.dialogs.length - 1] as unknown as { buttons: string[] };
-  assert.equal(asked.buttons[1], 'Start Empty Here', 'the button the message names');
+  assert.equal(asked.buttons[1], 'Use That Folder As It Is', 'the button the message names');
   assert.deepEqual([await read(app.library, BOOK), await read(chosen, other)], ['{"title":"Dracula"}', '{"title":"Emma"}']);
 });

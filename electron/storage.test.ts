@@ -250,7 +250,7 @@ test('a genuinely different library is refused before anything is copied, and ne
     assert.equal(result.ok, false);
     assert.match(result.message ?? '', /another Marginalia library/i);
     assert.ok(result.message?.includes(`${there}\n`), 'on a reset the reader chose no folder, so it is named');
-    assert.match(result.message ?? '', /choose that folder in Settings and pick “Start Empty Here”/);
+    assert.match(result.message ?? '', /choose that folder in Settings and pick “Use That Folder As It Is”/);
     assert.equal(copies.mock.callCount() + mkdirs.mock.callCount(), 0);
     t.mock.restoreAll();
     assert.deepEqual(await read(there), other);

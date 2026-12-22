@@ -43,7 +43,7 @@ import { themesToAdd } from './utils/marksExport';
 import { isTypingTarget } from './components/pdf/workspaceKeys';
 import { withoutSecrets } from './hooks/settingsCache';
 import { mergeHydratedSettings } from './hooks/settingsHydration';
-import { flushAllPending, handleBeforeUnload } from './hooks/unloadFlush';
+import { flushAllPending, handleBeforeUnload, registerSettingsSaver, scheduleSettings } from './hooks/unloadFlush';
 import { createDebouncedSaver } from './hooks/debouncedSaver';
 import { keptCopyNotice, readSettings, switchLibrary, UNREAD_NOTICE, type SwitchResult } from './hooks/librarySwitch';
 import { DOC_STATE_PREFIX } from './components/pdf/workspace/docState';
@@ -454,6 +454,8 @@ export default function App() {
     createDebouncedSaver<UserSettings>({ save: (s) => saveRemoteSettings(s as unknown as Record<string, unknown>), delayMs: 400 })
   );
 
+  useEffect(() => registerSettingsSaver(settingsSaver), [settingsSaver]);
+
   /**
    * Persist settings to localStorage immediately (fast, same-session cache) and to the durable
    * on-disk copy, debounced — the "Your name" field fires this on every keystroke, and writing
@@ -466,8 +468,7 @@ export default function App() {
   useEffect(() => {
     settingsRef.current = settings;
     saveSettings(settings);
-    if (!hasHydratedRemoteSettings.current) return;
-    settingsSaver.schedule(settings);
+    scheduleSettings(settingsSaver, settings, hasHydratedRemoteSettings.current);
   }, [settings, settingsSaver]);
 
   /**
@@ -794,8 +795,6 @@ export default function App() {
         <SearchModal
           isOpen={isSearchOpen}
           onClose={() => setIsSearchOpen(false)}
-          onNavigate={navigate}
-          isDark={isDark}
           onOpenStoredDocument={handleOpenStoredDocument}
         />
 
@@ -832,7 +831,6 @@ export default function App() {
         <ChangelogModal
           isOpen={isChangelogOpen}
           onClose={handleCloseChangelog}
-          isDark={isDark}
           initialVersion={changelogVersion}
         />
 
@@ -841,15 +839,13 @@ export default function App() {
         <MotifTracer
           open={motifOpen}
           onClose={() => setMotifOpen(false)}
-          isDark={isDark}
           settings={settings}
           onUpdateSettings={setSettings}
           onOpen={(meta, jump) => void handleOpenStoredDocument(meta, undefined, jump)}
         />
 
-        <FeedbackDialog isDark={isDark} />
+        <FeedbackDialog />
         <FeedbackPrompt
-          isDark={isDark}
           blocked={isChangelogOpen || tutorialRequested || (!tutorialSeen && currentScreen === 'home') || isSearchOpen || motifOpen}
         />
 

@@ -22,6 +22,7 @@ import { X } from './icons';
 import logo from '../assets/images/marginalia-logo.png';
 import { CURRENT_APP_VERSION } from '../data/changelog';
 import { desktopBridge } from '../utils/documentStorage';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { initialFlow, reduceFlow, selectDialog, type FlowEvent } from './updateFlow';
 
 // shortcut: anything that is not a Mac gets the Windows 11 dialog (Linux too); add a Linux look if it ships there.
@@ -151,25 +152,10 @@ export const UpdatePrompt: React.FC<{
   const closeRef = useRef<() => void>(() => {});
   closeRef.current = dialog?.close ?? (() => {});
 
+  // `top`: it sits above every other dialog, and stays there.
+  useDialogFocus(panelRef, !!dialog, () => closeRef.current(), () => document.querySelector<HTMLElement>('main.screen'), true);
   useEffect(() => {
-    if (!dialogKey) return;
-    const opener = document.activeElement as HTMLElement | null;
-    safeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current();
-      if (e.key !== 'Tab') return;
-      // Focus trap: Tab cycles between the dialog's own buttons.
-      e.preventDefault();
-      const stops = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-      if (stops.length === 0) return;
-      const at = stops.indexOf(document.activeElement as HTMLButtonElement);
-      stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
-    };
+    if (dialogKey) safeRef.current?.focus();
   }, [dialogKey]);
 
   // Windows puts Version History at the bar's far left, so it leads the DOM (and the Tab order) there.

@@ -4,7 +4,7 @@
  * "Show tutorial" opens it again. Whether it was seen is the caller's to keep.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowRight, X } from './icons';
 import { CLOTHS } from './Bookshelf';
@@ -188,7 +188,13 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
   const [dir, setDir] = useState<1 | -1>(1);
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
-  useDialogFocus(ref, open, onClose);
+  // Opened by itself on first launch there is no opener: the page takes the focus.
+  useDialogFocus(ref, open, onClose, () => document.querySelector<HTMLElement>('main.screen'));
+  // Not `autoFocus`: that moves focus before the line above has noted the opener to return to.
+  const nextRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.contains(document.activeElement)) nextRef.current?.focus();
+  }, [open, index]);
   // Starts at the beginning each time it is opened.
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -210,7 +216,7 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
 
   return (
     <div
-      className="fixed inset-0 z-[55] flex items-center justify-center px-4 bg-black/45 backdrop-blur-xs"
+      className="veil !z-[55] !place-items-center !pt-5"
       // The backdrop keeps focus inside the dialog; leaving is Skip, Escape or the last step.
       onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}
     >
@@ -221,9 +227,9 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
         aria-labelledby="tutorial-title"
         aria-describedby="tutorial-body"
         data-theme={isDark ? 'dark' : 'light'}
-        className="tutorial ink-card w-full max-w-[520px] rounded-3xl shadow-2xl border overflow-hidden bg-white border-stone-200 text-stone-900 dark:bg-night-3 dark:border-stone-700 dark:text-paper motion-safe:animate-[panel-in_220ms_var(--ease-out)]"
+        className="tutorial dialog sheet !max-h-[calc(100vh-40px)]"
       >
-        <div className="relative tutorial-stage">
+        <div className="relative tutorial-stage shrink">
           <AnimatePresence mode="wait" initial={false} custom={dir}>
             <motion.div
               key={index}
@@ -236,39 +242,34 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
               <Art />
             </motion.div>
           </AnimatePresence>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Skip the tour"
-            className="absolute top-3 right-3 flex items-center gap-1 rounded-full caps caps-sm px-3 py-1.5 text-muted hover:text-ink dark:hover:text-paper hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
-          >
+          <button type="button" onClick={onClose} aria-label="Skip the tour" className="btn plain small !absolute top-3 right-3">
             Skip
-            <X className="w-3.5 h-3.5" />
+            <X />
           </button>
         </div>
 
-        <div className="px-6 pt-5 pb-6 space-y-2">
-          <p className="caps caps-sm text-gold" aria-live="polite">
+        <div className="px-6 pt-4 pb-5 overflow-y-auto">
+          <p className="set-note tabular-nums" aria-live="polite">
             Step {index + 1} of {TUTORIAL_STEPS.length}
           </p>
-          <h2 id="tutorial-title" className="title-hand text-[30px] leading-tight">
+          <h2 id="tutorial-title" className="title-hand">
             {step.title}
           </h2>
-          <p id="tutorial-body" className="text-[14px] leading-relaxed text-muted min-h-[3em]">
+          <p id="tutorial-body" className="text-[var(--text-2)] min-h-[3em]">
             {step.body}
           </p>
-          <div className="flex items-center justify-between pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
             <div className="flex items-center gap-1.5" aria-hidden>
               {TUTORIAL_STEPS.map((_, i) => (
                 <span
                   key={i}
                   className={`h-1.5 rounded-full transition-all duration-300 ease-out ${
-                    i === index ? 'w-5 bg-gold' : 'w-1.5 bg-stone-300 dark:bg-stone-600'
+                    i === index ? 'w-5 bg-[var(--text)]' : 'w-1.5 bg-[var(--line-strong)]'
                   }`}
                 />
               ))}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {last && onShowGuide && (
                 <button
                   type="button"
@@ -276,29 +277,20 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
                     onClose();
                     onShowGuide();
                   }}
-                  className="rounded-full caps px-3 py-2.5 text-[12px] text-gold hover:underline cursor-pointer"
+                  className="btn plain"
                 >
                   See the full guide
                 </button>
               )}
               {index > 0 && (
-                <button
-                  type="button"
-                  onClick={() => go(-1)}
-                  className="flex items-center gap-1.5 rounded-full caps px-4 py-2.5 text-[12px] text-muted hover:text-ink dark:hover:text-paper hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
+                <button type="button" onClick={() => go(-1)} className="btn">
+                  <ArrowLeft />
                   Back
                 </button>
               )}
-              <button
-                type="button"
-                autoFocus
-                onClick={() => go(1)}
-                className="flex items-center gap-1.5 rounded-full caps px-5 py-2.5 text-[12px] bg-accent hover:bg-accent-hover text-on-accent cursor-pointer transition-colors"
-              >
+              <button ref={nextRef} type="button" onClick={() => go(1)} className="btn primary">
                 {last ? 'Start reading' : 'Next'}
-                {!last && <ArrowRight className="w-3.5 h-3.5" />}
+                {!last && <ArrowRight />}
               </button>
             </div>
           </div>

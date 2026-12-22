@@ -7,11 +7,11 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Feedback as FeedbackIcon, X } from './icons';
+import { Check, Copy, ExternalLink, X } from './icons';
 import { answerFeedbackPrompt, desktopBridge, getFeedbackDue } from '../utils/documentStorage';
 import { FEEDBACK_EMAIL, feedbackFormUrl, feedbackMailto } from '../utils/feedback';
 import { CURRENT_APP_VERSION } from '../data/changelog';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { Dialog } from './ui/Dialog';
 
 const OPEN_EVENT = 'marginalia:open-feedback';
 
@@ -21,10 +21,9 @@ export function openFeedback(): void {
 }
 
 /** The dialog, mounted once in App; opened by `openFeedback()`. */
-export const FeedbackDialog: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+export const FeedbackDialog: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const show = () => {
       setCopied(false);
@@ -34,100 +33,86 @@ export const FeedbackDialog: React.FC<{ isDark: boolean }> = ({ isDark }) => {
     return () => window.removeEventListener(OPEN_EVENT, show);
   }, []);
   const close = () => setOpen(false);
-  useDialogFocus(ref, open, close);
   if (!open) return null;
   const form = feedbackFormUrl();
-  const secondary = `px-4 py-2 rounded-full caps text-[12px] border cursor-pointer inline-flex items-center gap-1.5 ${
-    isDark ? 'border-stone-700 hover:bg-nav-hover' : 'border-stone-300 hover:bg-stone-100'
-  }`;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={close}>
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="feedback-dialog-title"
-        onClick={(e) => e.stopPropagation()}
-        className={`ink-card w-[min(28rem,100%)] rounded-2xl border p-5 shadow-2xl ${
-          isDark ? 'bg-night-3 border-stone-700 text-paper' : 'bg-white border-stone-200 text-stone-900'
-        }`}
-      >
+    <Dialog
+      title="Send feedback"
+      titleId="feedback-dialog-title"
+      onClose={close}
+      header={
         <div className="flex items-start gap-3">
-          <FeedbackIcon className="w-5 h-5 text-gold shrink-0 mt-1.5" />
-          <div className="flex-1 min-w-0 space-y-2">
-            <h2 id="feedback-dialog-title" className="title-hand text-[24px] leading-tight">
-              Send feedback
-            </h2>
-            <p className="text-[13.5px] leading-relaxed">
-              What helps, what gets in the way, what you would like next: a line or two shapes the next version.
-            </p>
-          </div>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 -m-1 rounded-lg text-muted hover:text-stone-900 dark:hover:text-paper cursor-pointer">
-            <X className="w-4 h-4" />
+          <h2 id="feedback-dialog-title" className="title-hand flex-1">
+            Send feedback
+          </h2>
+          <button type="button" onClick={close} aria-label="Close" className="icon-btn">
+            <X />
           </button>
         </div>
+      }
+    >
+      <p>What helps, what gets in the way, what you would like next: a line or two shapes the next version.</p>
 
-        {form && (
-          <div className="mt-4 space-y-2">
-            <button
-              type="button"
-              autoFocus
-              onClick={() => {
-                // The shell opens https links in the reader's own browser (main.cjs).
-                window.open(form, '_blank', 'noopener');
-                void answerFeedbackPrompt('sent');
-                close();
-              }}
-              className="w-full px-4 py-2.5 rounded-full caps text-[12px] bg-accent hover:bg-accent-hover text-on-accent cursor-pointer inline-flex items-center justify-center gap-1.5"
-            >
-              Open the feedback form
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-            <p className="text-[12px] text-muted leading-snug">
-              The form is hosted by Google (Google Forms) and opens in your browser. What you write there goes to Google and to the
-              Marginalia team. Marginalia itself sends nothing.
-            </p>
-          </div>
-        )}
-
-        <div className={`${form ? 'mt-4 pt-4 border-t border-stone-200 dark:border-stone-700/70' : 'mt-4'} space-y-2`}>
-          <p className="text-[12.5px] text-muted">{form ? 'Or write to us:' : 'Write to us:'}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="select-all font-mono text-[13px] px-2 py-1 rounded-md bg-stone-100 dark:bg-night-1">{FEEDBACK_EMAIL}</span>
-            <button
-              type="button"
-              onClick={() =>
-                void navigator.clipboard?.writeText(FEEDBACK_EMAIL).then(
-                  () => setCopied(true),
-                  () => setCopied(false)
-                )
-              }
-              className={secondary}
-              aria-label="Copy the email address"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-gold" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-            <button
-              type="button"
-              autoFocus={!form}
-              onClick={() => {
-                void sendFeedback();
-                close();
-              }}
-              className={secondary}
-            >
-              Write an email
-            </button>
-          </div>
-          {copied && (
-            <span role="status" className="sr-only">
-              Email address copied
-            </span>
-          )}
+      {form && (
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            data-autofocus
+            onClick={() => {
+              // The shell opens https links in the reader's own browser (main.cjs).
+              window.open(form, '_blank', 'noopener');
+              void answerFeedbackPrompt('sent');
+              close();
+            }}
+            className="btn primary w-full"
+          >
+            Open the feedback form
+            <ExternalLink />
+          </button>
+          <p className="set-note">
+            The form is hosted by Google (Google Forms) and opens in your browser. What you write there goes to Google and to the
+            Marginalia team. Marginalia itself sends nothing.
+          </p>
         </div>
+      )}
+
+      <div className={`mt-4 space-y-2 ${form ? 'pt-4 border-t border-[var(--line)]' : ''}`}>
+        <p className="set-note">{form ? 'Or write to us:' : 'Write to us:'}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="select-all font-mono text-[13px] px-2 py-1 rounded-md border border-[var(--line)] [overflow-wrap:anywhere]">{FEEDBACK_EMAIL}</span>
+          <button
+            type="button"
+            onClick={() =>
+              void navigator.clipboard?.writeText(FEEDBACK_EMAIL).then(
+                () => setCopied(true),
+                () => setCopied(false)
+              )
+            }
+            className="btn"
+            aria-label="Copy the email address"
+          >
+            {copied ? <Check /> : <Copy />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          <button
+            type="button"
+            data-autofocus={form ? undefined : true}
+            onClick={() => {
+              void sendFeedback();
+              close();
+            }}
+            className="btn"
+          >
+            Write an email
+          </button>
+        </div>
+        {copied && (
+          <span role="status" className="sr-only">
+            Email address copied
+          </span>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 };
 
@@ -148,7 +133,7 @@ export async function sendFeedback(): Promise<void> {
  * The prompt: a small card at the bottom corner, never over a reading screen's first seconds
  * (shown 20 s after launch) and never while another dialog is open.
  */
-export const FeedbackPrompt: React.FC<{ blocked: boolean; isDark: boolean }> = ({ blocked, isDark }) => {
+export const FeedbackPrompt: React.FC<{ blocked: boolean }> = ({ blocked }) => {
   const [due, setDue] = useState(false);
   const [ready, setReady] = useState(false);
   const firstRef = useRef<HTMLButtonElement>(null);
@@ -175,36 +160,25 @@ export const FeedbackPrompt: React.FC<{ blocked: boolean; isDark: boolean }> = (
     <div
       role="dialog"
       aria-labelledby="feedback-prompt-title"
-      className={`ink-card fixed z-[55] bottom-4 right-4 max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border p-4 shadow-2xl motion-safe:animate-[panel-in_220ms_var(--ease-out)] ${
-        isDark ? 'bg-night-3 border-stone-700 text-paper' : 'bg-white border-stone-200 text-stone-900'
-      }`}
+      className="fixed z-[55] bottom-4 right-4 max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 text-[13.5px] leading-normal text-[var(--text)] shadow-[var(--shadow-pop)] motion-safe:animate-[panel-in_220ms_var(--ease-out)]"
       onKeyDown={(e) => {
         if (e.key === 'Escape') answer('later');
       }}
     >
-      <div className="flex items-start gap-3">
-        <FeedbackIcon className="w-5 h-5 text-gold shrink-0 mt-1" />
-        <div className="flex-1 min-w-0 space-y-1">
-          <h2 id="feedback-prompt-title" className="title-hand text-[22px] leading-tight">
-            How is Marginalia working for you?
-          </h2>
-          <p className="text-[13px] text-muted leading-snug">
-            A line or two about what helps and what gets in the way shapes the next version.
-          </p>
-        </div>
-        <button type="button" onClick={() => answer('later')} aria-label="Not now" className="p-1 -m-1 rounded-lg text-muted hover:text-stone-900 dark:hover:text-paper cursor-pointer">
-          <X className="w-4 h-4" />
+      <div className="flex items-start gap-2">
+        <h2 id="feedback-prompt-title" className="title-hand flex-1 text-[24px]">
+          How is Marginalia working for you?
+        </h2>
+        <button type="button" onClick={() => answer('later')} aria-label="Not now" className="icon-btn small">
+          <X />
         </button>
       </div>
+      <p className="mt-1 text-[var(--muted)]">A line or two about what helps and what gets in the way shapes the next version.</p>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        <button type="button" onClick={() => answer('never')} className="text-[12px] text-muted hover:underline cursor-pointer mr-auto">
+        <button type="button" onClick={() => answer('never')} className="btn plain small mr-auto text-[var(--muted)]">
           Don’t ask again
         </button>
-        <button
-          type="button"
-          onClick={() => answer('later')}
-          className={`px-4 py-2 rounded-full caps text-[12px] border cursor-pointer ${isDark ? 'border-stone-700 hover:bg-nav-hover' : 'border-stone-300 hover:bg-stone-100'}`}
-        >
+        <button type="button" onClick={() => answer('later')} className="btn small">
           Not now
         </button>
         <button
@@ -216,7 +190,7 @@ export const FeedbackPrompt: React.FC<{ blocked: boolean; isDark: boolean }> = (
             void answerFeedbackPrompt('sent');
             openFeedback();
           }}
-          className="px-4 py-2 rounded-full caps text-[12px] bg-accent hover:bg-accent-hover text-on-accent cursor-pointer"
+          className="btn primary small"
         >
           Send feedback
         </button>
