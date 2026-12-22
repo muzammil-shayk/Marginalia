@@ -468,6 +468,8 @@ export default function App() {
   useEffect(
     () =>
       readingAudio.subscribe(({ ambience, soundVariants, pageTurnSound }) =>
+        // Before the stored choices are loaded the engine only has defaults to save over them.
+        readingAudio.isLoaded() &&
         setSettings((prev) =>
           prev.ambience === ambience && prev.soundVariants === soundVariants && prev.pageTurnSound === pageTurnSound
             ? prev

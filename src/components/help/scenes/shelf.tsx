@@ -4,23 +4,23 @@ import { Folder } from '../../icons';
 import { vars } from '../parts';
 import { inOut, mix, outCubic, q, qq, spotIn, type Scene } from '../stage';
 
-/** Cloth, band, thickness and height of each book, as the shelf draws them. */
-const BOOKS: Record<string, { title: string; cloth: string; band: string; w: number; h: number }> = {
-  dracula: { title: 'Dracula', cloth: '#ccb09f', band: '#b69683', w: 40, h: 158 },
-  frank: { title: 'Frankenstein', cloth: '#aeb5a0', band: '#969e88', w: 42, h: 146 },
-  walden: { title: 'Walden', cloth: '#bccacd', band: '#a2b3b7', w: 36, h: 168 },
-  emma: { title: 'Emma', cloth: '#e2d7c1', band: '#cdbfa4', w: 42, h: 152 },
-  usher: { title: 'The House of Usher', cloth: '#dfc3ba', band: '#caa89d', w: 30, h: 162 },
-  prelude: { title: 'The Prelude', cloth: '#c8c0cc', band: '#b0a7b6', w: 34, h: 146 },
-  dubliners: { title: 'Dubliners', cloth: '#bcc5b0', band: '#a3ae95', w: 32, h: 158 },
-  nature: { title: 'Nature', cloth: '#ccb09f', band: '#b69683', w: 26, h: 142 },
-  persuasion: { title: 'Persuasion', cloth: '#bccacd', band: '#a2b3b7', w: 38, h: 160 },
-  middle: { title: 'Middlemarch', cloth: '#d3cabb', band: '#bcb2a1', w: 48, h: 166 }
+/** Cloth, stamping (title and bands), thickness and height of each book, as the shelf draws them. */
+const BOOKS: Record<string, { title: string; cloth: string; ink: string; w: number; h: number }> = {
+  dracula: { title: 'Dracula', cloth: '#5c1a1e', ink: '#e6c67e', w: 40, h: 158 },
+  frank: { title: 'Frankenstein', cloth: '#1d4030', ink: '#e6c67e', w: 42, h: 146 },
+  walden: { title: 'Walden', cloth: '#1c464b', ink: '#efe8d8', w: 36, h: 168 },
+  emma: { title: 'Emma', cloth: '#d3cab8', ink: '#4d1518', w: 42, h: 152 },
+  usher: { title: 'The House of Usher', cloth: '#2b2b2d', ink: '#e6c67e', w: 30, h: 162 },
+  prelude: { title: 'The Prelude', cloth: '#452338', ink: '#e6c67e', w: 34, h: 146 },
+  dubliners: { title: 'Dubliners', cloth: '#1b2a49', ink: '#efe8d8', w: 32, h: 158 },
+  nature: { title: 'Nature', cloth: '#b98a2c', ink: '#201a12', w: 26, h: 142 },
+  persuasion: { title: 'Persuasion', cloth: '#414e5a', ink: '#efe8d8', w: 38, h: 160 },
+  middle: { title: 'Middlemarch', cloth: '#74442a', ink: '#f6dc9e', w: 48, h: 166 }
 };
 const Spine: React.FC<{ id: string }> = ({ id }) => {
   const b = BOOKS[id];
   return (
-    <span className="hc-spine" style={vars({ '--cloth': b.cloth, '--band': b.band, width: `${b.w}px`, height: `${b.h}px` })}>
+    <span className="hc-spine" style={vars({ '--cloth': b.cloth, '--band': b.ink, '--ink': b.ink, width: `${b.w}px`, height: `${b.h}px` })}>
       <b>{b.title}</b>
     </span>
   );
@@ -125,7 +125,7 @@ export const shelf: Scene = {
           </div>
         </div>
       </div>
-      <div className="hc-fly" style={vars({ '--cloth': BOOKS.walden.cloth, '--band': BOOKS.walden.band })}>
+      <div className="hc-fly" style={vars({ '--cloth': BOOKS.walden.cloth, '--band': BOOKS.walden.ink, '--ink': BOOKS.walden.ink })}>
         <div className="hc-box">
           <div className="hc-side">
             <Spine id="walden" />

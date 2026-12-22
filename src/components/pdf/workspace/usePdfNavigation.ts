@@ -338,8 +338,10 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const stepPage = useCallback(
     (step: 1 | -1) => {
       if (turnOf()) return stepBook(step);
-      // The page scrolled to, not `pageRef`: in the book view that is its pair's left page, which may have no strip.
-      const page = stepRow(pageRects(scrollRef.current), place.current.last?.page ?? pageRef.current, step);
+      // Collapsed, the page scrolled to: `pageRef` may be a book pair's left page, which has no strip. Only there:
+      // during a slow restore nothing has been scrolled to yet, and `last` is still page 1.
+      const collapsed = scrollRef.current?.querySelector('[data-collapse-page]');
+      const page = stepRow(pageRects(scrollRef.current), (collapsed && place.current.last?.page) || pageRef.current, step);
       if (page !== null) goToPage(page);
     },
     [stepBook, goToPage]
@@ -533,6 +535,8 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
    * left off — to localStorage immediately (fast, same-session cache) and to the server,
    * debounced, so scrolling through a book doesn't fire a write on every frame.
    */
+  /** The grid and its zoom, saved in place of a one-page view opened only to show a tab's mark. */
+  const [heldView, setHeldView] = useState<Pick<StoredDocState, 'scale' | 'viewMode'> | null>(null);
   /** The reader's own place: the page last saved, or the one the library answered with. */
   const keptPage = useRef<number | null>(null);
   const [saver] = useState(() => createDebouncedSaver<StoredDocState>({ save: (state) => saveReadingState(docId, state), delayMs: SAVE_DEBOUNCE_MS }));
@@ -547,7 +551,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   /** Saves the zoom, the view and the page; without a page, the reader's own place stays. */
   const remember = (page?: number) => {
     keptPage.current = page ?? keptPage.current ?? loadDocState(docId)?.page ?? currentPage;
-    const state: StoredDocState = { scale, page: keptPage.current, viewMode };
+    const state: StoredDocState = { scale, viewMode, ...heldView, page: keptPage.current };
     saveDocState(docId, state);
     saver.schedule(state);
   };
@@ -560,7 +564,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     // stopped, all the more before the library has said where that was. Zoom and view mode are
     // still recorded once the reader changes them.
     if (remoteReadingState === null || (remoteReadingState && zoomTouchedRef.current)) remember();
-  }, [scale, currentPage, viewMode, docId, remoteReadingState, saver, home]);
+  }, [scale, currentPage, viewMode, heldView, docId, remoteReadingState, saver, home]);
 
   /**
    * A book or grid saved on a bigger screen opened too large on a small one (at 1366×768 the left
@@ -603,8 +607,10 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
    * gap between them actually fit at, and apply it the moment the mode is switched on.
    */
   const handleViewModeChange = useCallback(
-    (mode: PdfViewMode) => {
+    /** `forNow`: the app's own change of view, not the reader's choice, so it is not saved. */
+    (mode: PdfViewMode, forNow = false) => {
       zoomTouchedRef.current = true;
+      setHeldView((held) => (forNow ? held ?? { viewMode, scale } : null));
       setViewMode(mode);
       if (!pdf || !scrollRef.current) return;
       const container = scrollRef.current;
@@ -618,7 +624,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
         setScale(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit)));
       });
     },
-    [pdf, currentPage]
+    [pdf, currentPage, viewMode, scale]
   );
 
   /**

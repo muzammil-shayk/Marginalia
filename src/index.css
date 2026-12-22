@@ -91,7 +91,7 @@
     --accent: #d9a62e;
     --accent-hover: #e5b544;
     --on-accent: #1b1407;
-    --mustard: #a8790f; /* thin marks and lines: 3.4:1 on paper */
+    --mustard: #a2740d; /* thin marks and lines: 3.6:1 on paper, 3.1:1 on a meter's grey track */
     --marker: #efc65f; /* a highlighted passage in the app's own pages */
     --on-marker: #181818;
     --gold: #7d5a0f;
@@ -1603,7 +1603,7 @@ main[data-annotation-surface] ::selection {
     display: grid;
     place-items: start center;
     padding: 14vh 20px 20px;
-    background: rgb(24 20 12 / 0.38);
+    background: rgb(0 0 0 / 0.38);
     font-size: 13.5px;
     line-height: 1.5;
     animation: veil-in 0.16s var(--ease-out);
@@ -4081,7 +4081,7 @@ main[data-annotation-surface] ::selection {
 :root {
   --spread-page: var(--page);
   --spread-edge: var(--page-line);
-  --spread-gutter: rgb(50 32 8 / 0.2);
+  --spread-gutter: rgb(0 0 0 / 0.16);
 }
 .dark {
   --spread-page: var(--page);
@@ -4107,8 +4107,8 @@ main[data-annotation-surface] ::selection {
   border-radius: 9999px;
   font-size: 11px;
   letter-spacing: 0.04em;
-  background: rgb(28 25 23 / 0.78);
-  color: #f6f1e7;
+  background: rgb(24 24 24 / 0.8);
+  color: #f4f4f3;
   pointer-events: none;
   z-index: 40;
   opacity: 0;
@@ -4159,16 +4159,16 @@ main[data-annotation-surface] ::selection {
 .dark .spread-page[data-side='left']::after {
   background:
     linear-gradient(to left, rgb(0 0 0 / 0.42), rgb(0 0 0 / 0.16) 4%, rgb(0 0 0 / 0.05) 12%, transparent 22%),
-    linear-gradient(to right, rgb(255 244 222 / 0.07), transparent 3%);
+    linear-gradient(to right, rgb(255 255 255 / 0.07), transparent 3%);
 }
 .dark .spread-page[data-side='right']::after {
   background:
     linear-gradient(to right, rgb(0 0 0 / 0.42), rgb(0 0 0 / 0.16) 4%, rgb(0 0 0 / 0.05) 12%, transparent 22%),
-    linear-gradient(to left, rgb(255 244 222 / 0.07), transparent 3%);
+    linear-gradient(to left, rgb(255 255 255 / 0.07), transparent 3%);
 }
 .dark .spread-page {
   box-shadow:
-    inset 0 1px 0 rgb(255 244 222 / 0.05),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
     0 1px 0 var(--spread-edge),
     0 18px 36px -16px var(--spread-edge);
 }
@@ -4282,10 +4282,10 @@ main[data-annotation-surface] ::selection {
   opacity: 0;
 }
 .page-turn-cast[data-side='left'] {
-  background: linear-gradient(to right, rgb(100 74 38 / 0.2), rgb(100 74 38 / 0.07) 22%, transparent 60%);
+  background: linear-gradient(to right, rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.05) 22%, transparent 60%);
 }
 .page-turn-cast[data-side='right'] {
-  background: linear-gradient(to left, rgb(100 74 38 / 0.2), rgb(100 74 38 / 0.07) 22%, transparent 60%);
+  background: linear-gradient(to left, rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.05) 22%, transparent 60%);
 }
 .dark .page-turn-cast[data-side='left'] {
   background: linear-gradient(to right, rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.14) 22%, transparent 60%);
@@ -4323,7 +4323,7 @@ main[data-annotation-surface] ::selection {
   inset: 0;
   z-index: 50;
   opacity: 0;
-  background: rgb(120 92 52 / 0.2);
+  background: rgb(0 0 0 / 0.15);
 }
 .dark .fold-shade {
   background: rgb(0 0 0 / 0.45);
@@ -4572,8 +4572,8 @@ main[data-annotation-surface] ::selection {
   max-width: 100%;
   border-radius: 3px;
   box-shadow:
-    0 1px 2px rgb(42 38 33 / 0.08),
-    0 10px 24px -16px rgb(42 38 33 / 0.45);
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 10px 24px -16px rgb(0 0 0 / 0.45);
   animation: collapse-in 320ms var(--ease-out) both;
 }
 .pdf-band > div > [data-page-number] {

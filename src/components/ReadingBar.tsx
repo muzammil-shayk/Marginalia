@@ -218,7 +218,7 @@ export const ThemeButton: React.FC<{
   const at = themes.findIndex((t) => t.id === activeIds[0]);
   const names = activeIds.map((id) => themes.find((t) => t.id === id)?.name).filter(Boolean);
   const now = names.join(' + ') || 'Untagged';
-  const none = <span aria-hidden="true" className="tool-swatch" style={{ '--c': '#6b6558' } as React.CSSProperties} />;
+  const none = <span aria-hidden="true" className="tool-swatch" style={{ '--c': 'var(--muted)' } as React.CSSProperties} />;
   return (
     <>
       <BarMenu

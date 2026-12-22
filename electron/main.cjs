@@ -275,7 +275,7 @@ function createWindow() {
     height: 940,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#f9f9f7',
+    backgroundColor: '#f4f4f3',
     // Keeps the traffic lights in place on macOS while letting the app's own header occupy the
     // title bar area, which is where the desktop build's chrome lives.
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',

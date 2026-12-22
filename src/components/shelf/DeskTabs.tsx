@@ -10,6 +10,7 @@ import type { Annotation } from '../pdf/annotationModel';
 import { fetchAnnotations, type StoredDocumentMeta } from '../../utils/documentStorage';
 import { isAnnotatableFormat } from '../../utils/annotatableFormats';
 import { migrateTextEntries } from '../../utils/textMarks';
+import { withoutHiddenWords } from '../../utils/marksExport';
 import { textMarkViews } from '../../utils/textMarkView';
 import { mergeRuns, tabMarks, type TabLook } from '../../utils/paperTabs';
 import { plural } from '../../utils/plural';
@@ -34,7 +35,7 @@ export function useBookTabs(doc: StoredDocumentMeta | undefined, settings: Pick<
     let live = true;
     void (count ? fetchAnnotations(id) : Promise.resolve({ annotations: [] })).then((set) => {
       if (!live) return;
-      const all = set && (paged ? set.annotations : textMarkViews(migrateTextEntries(set.annotations as unknown as Parameters<typeof migrateTextEntries>[0]).marks, [], terminologyColor));
+      const all = set && (paged ? (withoutHiddenWords(set.annotations as unknown as Parameters<typeof withoutHiddenWords>[0]) as unknown as Annotation[]) : textMarkViews(migrateTextEntries(set.annotations as unknown as Parameters<typeof migrateTextEntries>[0]).marks, [], terminologyColor));
       setRead({ id, marks: all && tabMarks(all) });
     });
     return () => {

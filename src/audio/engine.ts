@@ -53,6 +53,7 @@ export function createReadingAudio({
     pageTurnSound: true, ambience: {}, soundVariants: { ...DEFAULT_VARIANTS }
   };
   const listeners = new Set<(state: AudioState) => void>();
+  let loaded = false;
 
   const set = (change: Partial<AudioState>) => {
     const next = { ...state, ...change };
@@ -61,7 +62,7 @@ export function createReadingAudio({
     listeners.forEach((listener) => listener(state));
   };
   const volumeNow = () => volumeOf(state.ambience, state.mode);
-  const choose = (kind: AmbientSound, volume: number) => ({ ...state.ambience, [state.mode]: { kind, volume } });
+  const choose = (kind: AmbientSound | undefined, volume: number) => ({ ...state.ambience, [state.mode]: { ...(kind && { kind }), volume } });
   const variantOf = (kind: SoundGroup) => variantById(state.soundVariants[kind as VariantKind] ?? `${kind}-1`)!;
 
   /** The context, awake; null on a machine that cannot make one. */
@@ -236,7 +237,8 @@ export function createReadingAudio({
       const volume = clampVolume(value);
       cancelPreview();
       if (voice) ramp(voice.gain, volume, 0.05);
-      set({ ambience: choose(state.ambience[state.mode]?.kind ?? voice?.kind ?? 'rain', volume) });
+      // With no sound chosen yet, only the volume is kept: none is marked as last played.
+      set({ ambience: choose(state.ambience[state.mode]?.kind ?? wanted?.kind ?? voice?.kind, volume) });
     },
     /** A sound already playing follows the new mode's choice; a silent app stays silent. */
     setMode(mode: ReadingMode) {
@@ -245,14 +247,19 @@ export function createReadingAudio({
       const choice = state.ambience[mode];
       if (!current || !choice) return;
       cancelPreview();
-      if (choice.kind !== current) start(choice.kind);
+      if (choice.kind && choice.kind !== current) start(choice.kind);
       else if (voice) ramp(voice.gain, choice.volume, FADE);
     },
     setPageTurnSound(on: boolean) {
       set({ pageTurnSound: on });
     },
+    /** Until this is true the engine holds defaults, which must not be saved. */
+    isLoaded: () => loaded,
     load(settings: Partial<UserSettings>) {
+      loaded = true;
       set(audioSettings(settings));
+      // A sound started before the settings arrived takes the stored volume.
+      if (voice) ramp(voice.gain, volumeNow(), FADE);
     },
     playPageTurn() {
       if (!state.pageTurnSound) return;

@@ -28,8 +28,8 @@ export function audioSettings(stored: unknown): AudioPrefs {
   const out: AudioPrefs['ambience'] = {};
   for (const mode of ['normal', 'focus'] as ReadingMode[]) {
     const c = ambience?.[mode] as AmbienceChoice | undefined;
-    if (!c || !SOUND_KINDS.includes(c.kind)) continue;
-    out[mode] = { kind: c.kind, volume: Number.isFinite(c.volume) ? clampVolume(c.volume) : DEFAULT_VOLUME };
+    if (!c || (c.kind === undefined ? !Number.isFinite(c.volume) : !SOUND_KINDS.includes(c.kind))) continue;
+    out[mode] = { ...(c.kind && { kind: c.kind }), volume: Number.isFinite(c.volume) ? clampVolume(c.volume) : DEFAULT_VOLUME };
   }
   return { pageTurnSound: pageTurnSound !== false, ambience: out, soundVariants: variants };
 }

@@ -105,7 +105,7 @@ export const NotesList: React.FC<NotesListProps> = ({
     {
       id: null,
       name: 'Untagged',
-      color: '#a8a29e',
+      color: '#9d9d9a',
       // Everything no theme group claimed — not just `themeId === null`. A mark filed under a
       // theme the reader has since removed in Settings matched no group at all, so it vanished
       // from this panel while still being on the page, in the counts and in the export.
@@ -116,7 +116,7 @@ export const NotesList: React.FC<NotesListProps> = ({
   if (annotations.length === 0) {
     return (
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-10 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-2xl bg-nav-hover text-gold flex items-center justify-center mx-auto">
           <StickyNote className="w-6 h-6" />
         </div>
         <h3 className="title-hand text-[26px] text-stone-900 dark:text-paper">Nothing marked yet</h3>

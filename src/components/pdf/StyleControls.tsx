@@ -52,7 +52,7 @@ const textTile = (active: boolean) =>
 const ThemeCheck: React.FC<{ color: string }> = ({ color }) => {
   const m = /^#([0-9a-f]{6})$/i.exec(color);
   const light = m ? [0, 2, 4].reduce((sum, i, k) => sum + parseInt(m[1].slice(i, i + 2), 16) * [0.299, 0.587, 0.114][k], 0) > 150 : true;
-  return <Check aria-hidden className="w-3 h-3" weight="bold" style={{ color: light ? '#1c1917' : '#f6f1e7' }} />;
+  return <Check aria-hidden className="w-3 h-3" weight="bold" style={{ color: light ? '#181818' : '#ffffff' }} />;
 };
 
 /**

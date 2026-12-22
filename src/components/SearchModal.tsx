@@ -86,13 +86,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       hit.kind !== 'mark'
         ? undefined
         : hit.isTerminology
-          ? { kind: 'terminology', label: 'Terminology', color: hit.themeColor ?? '#8a8578' }
+          ? { kind: 'terminology', label: 'Terminology', color: hit.themeColor ?? '#7c7c79' }
           : hit.themeId
             ? {
                 kind: 'theme',
                 themeId: hit.themeId,
                 label: hit.themeName ?? 'Theme',
-                color: hit.themeColor ?? '#435c52'
+                color: hit.themeColor ?? '#7c7c79'
               }
             : undefined;
     onOpenStoredDocument?.(meta, focus);
@@ -144,7 +144,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 <h3 className="pop-head">Marks · {grouped.marks.length}</h3>
                 {grouped.marks.map((hit) => (
                   <button key={`${hit.id}-${hit.annotationId}`} type="button" onClick={() => open(hit)} className="pop-row">
-                    <ThemeFlag color={hit.themeColor ?? '#8a8578'} cut={hit.isTerminology ? 'term' : 0} />
+                    <ThemeFlag color={hit.themeColor ?? '#7c7c79'} cut={hit.isTerminology ? 'term' : 0} />
                     <span>
                       <span className="block line-clamp-2 [overflow-wrap:anywhere]">{hit.snippet}</span>
                       <span className="block text-[12px] text-[var(--muted)] truncate">

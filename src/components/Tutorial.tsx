@@ -38,14 +38,16 @@ const Lines: React.FC<{ x: number; y: number; w: number; n: number; gap?: number
 
 /** Flat colours for the drawings: a book's cloth and the band round it. */
 const CLOTHS = [
-  { base: '#bcc5b0', band: '#a3ae95' },
-  { base: '#d3cabb', band: '#bcb2a1' },
-  { base: '#dfc3ba', band: '#caa89d' },
-  { base: '#ccb09f', band: '#b69683' },
-  { base: '#bccacd', band: '#a2b3b7' },
-  { base: '#e2d7c1', band: '#cdbfa4' },
-  { base: '#c8c0cc', band: '#b0a7b6' }
+  { base: '#5c1a1e', band: '#e6c67e' },
+  { base: '#1b2a49', band: '#efe8d8' },
+  { base: '#1d4030', band: '#e6c67e' },
+  { base: '#b98a2c', band: '#5c1a1e' },
+  { base: '#1c464b', band: '#efe8d8' },
+  { base: '#74442a', band: '#f6dc9e' },
+  { base: '#452338', band: '#e6c67e' }
 ];
+/** Stamped on a cloth. */
+const PALE = '#efe8d8';
 
 const ShelfArt: React.FC = () => {
   const spines = [
@@ -65,7 +67,7 @@ const ShelfArt: React.FC = () => {
           <g key={x} transform={`translate(0 ${lift})`}>
             <rect x={x} y={160 - h} width={w} height={h} rx={3} fill={c.base} {...stroke} />
             <rect x={x} y={160 - h + 16} width={w} height={8} fill={c.band} />
-            <line x1={x + w / 2} y1={160 - h + 36} x2={x + w / 2} y2={160 - h + 36 + h * 0.4} stroke="#2a2621" strokeOpacity={0.5} strokeWidth={2} strokeLinecap="round" />
+            <line x1={x + w / 2} y1={160 - h + 36} x2={x + w / 2} y2={160 - h + 36 + h * 0.4} stroke={c.band} strokeWidth={2} strokeLinecap="round" />
           </g>
         );
       })}
@@ -89,11 +91,11 @@ const AddArt: React.FC = () => (
     </g>
     {/* The paste: a clipboard with a gold-marked passage */}
     <rect x={200} y={46} width={96} height={118} rx={8} fill={PAPER} {...stroke} />
-    <rect x={226} y={38} width={44} height={16} rx={5} fill={CLOTHS[5].base} {...stroke} />
+    <rect x={226} y={38} width={44} height={16} rx={5} fill={CLOTHS[3].base} {...stroke} />
     <Lines x={214} y={78} w={68} n={6} short={[2, 5]} />
     <path d="M212 102 h72" stroke={GOLD} strokeOpacity={0.45} strokeWidth={10} strokeLinecap="round" />
     <circle cx={180} cy={100} r={13} fill={GOLD} />
-    <path d="M180 93 v14 M173 100 h14" stroke="#2a2621" strokeWidth={2} strokeLinecap="round" />
+    <path d="M180 93 v14 M173 100 h14" stroke="#181818" strokeWidth={2} strokeLinecap="round" />
   </svg>
 );
 
@@ -102,14 +104,14 @@ const MarkArt: React.FC = () => (
     <rect x={40} y={22} width={190} height={160} rx={4} fill={PAPER} {...stroke} />
     <Lines x={58} y={48} w={154} n={10} gap={13} short={[3, 9]} />
     {/* The highlighted line and its note */}
-    <rect x={54} y={85} width={130} height={14} rx={3} fill={CLOTHS[0].band} fillOpacity={0.85} />
+    <rect x={54} y={85} width={130} height={14} rx={3} fill={GOLD} fillOpacity={0.45} />
     <line x1={58} y1={92} x2={180} y2={92} stroke={INK} strokeOpacity={0.6} strokeWidth={3} strokeLinecap="round" />
     <path d="M188 92 C 214 92, 226 76, 250 72" fill="none" stroke={INK} strokeOpacity={0.55} strokeDasharray="2 4" {...{ strokeWidth: 1.5 }} />
-    <rect x={250} y={50} width={84} height={64} rx={6} fill={CLOTHS[5].base} {...stroke} />
-    <text x={262} y={74} className="tut-hand" fill="#2a2621">
+    <rect x={250} y={50} width={84} height={64} rx={6} fill={PAPER} {...stroke} />
+    <text x={262} y={74} className="tut-hand" fill={INK}>
       a click
     </text>
-    <text x={262} y={94} className="tut-hand" fill="#2a2621">
+    <text x={262} y={94} className="tut-hand" fill={INK}>
       of fitting!
     </text>
     {/* Pen */}
@@ -151,12 +153,12 @@ const ExportArt: React.FC = () => (
   <svg viewBox="0 0 360 200" aria-hidden>
     <rect x={44} y={34} width={104} height={136} rx={4} fill={PAPER} {...stroke} />
     <Lines x={58} y={58} w={76} n={8} short={[2, 7]} />
-    <rect x={54} y={70} width={60} height={10} rx={3} fill={CLOTHS[0].band} fillOpacity={0.85} />
+    <rect x={54} y={70} width={60} height={10} rx={3} fill={GOLD} fillOpacity={0.45} />
     <path d="M166 102 h40 m-10 -10 l10 10 l-10 10" fill="none" {...stroke} />
     {(['PDF', 'MD', 'TXT'] as const).map((label, i) => (
       <g key={label} transform={`translate(${222 + i * 34} ${62 + i * 12})`}>
         <path d="M0 0 h34 l12 12 v56 h-46 z" fill={[CLOTHS[2].base, CLOTHS[4].base, CLOTHS[5].base][i]} {...stroke} />
-        <text x={23} y={50} textAnchor="middle" className="tut-small tut-bold" fill="#2a2621">
+        <text x={23} y={50} textAnchor="middle" className="tut-small tut-bold" fill={PALE}>
           {label}
         </text>
       </g>

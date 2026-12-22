@@ -18,3 +18,13 @@ test('nothing is made up: no words, or only a teacher\'s, give nothing', () => {
   assert.deepEqual(lastWords([]), { note: undefined, highlight: undefined });
   assert.equal(lastWords([mark({ kind: 'note', text: 'from the class', fromClassPack: true })]).note, undefined);
 });
+
+test('words under a black-out are never quoted back', () => {
+  const rects = [{ x: 0.1, y: 0.1, w: 0.3, h: 0.02 }];
+  const words = lastWords([
+    mark({ id: 'h', kind: 'highlight', quote: 'SECRET NAME', rects }),
+    mark({ id: 'k', kind: 'rect', blackout: true, quote: 'SECRET NAME', rects })
+  ]);
+  assert.ok(!words.highlight);
+  assert.ok(!words.note);
+});

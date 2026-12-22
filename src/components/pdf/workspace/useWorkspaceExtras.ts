@@ -134,7 +134,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
       setHoveredId(a.id);
       if (viewMode === 'grid4' || viewMode === 'grid6') {
         if (a.kind === 'note') setShowNotes(true);
-        handleViewModeChange('single');
+        handleViewModeChange('single', true);
         landOn(a.page, Math.max(0, (annotationBounds(a)?.y ?? 0) - 0.15));
       } else {
         // Again until the page has turned, or has its size.

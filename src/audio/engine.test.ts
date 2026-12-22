@@ -445,3 +445,19 @@ test('a background that arrives during a preview ends the preview, so two never 
   assert.deepEqual(f.sounding(), ['rain-1']);
   assert.equal(f.audio.getState().preview, null);
 });
+
+test('nothing may be saved until the stored choices are loaded', () => {
+  const f = fake();
+  f.audio.setVolume(0.9);
+  assert.equal(f.audio.isLoaded(), false);
+  const saved: unknown[] = [];
+  f.audio.subscribe((s) => f.audio.isLoaded() && saved.push(s.ambience));
+  f.audio.load({ ambience: { normal: { kind: 'fan', volume: 0.2 } } });
+  assert.deepEqual(saved, [{ normal: { kind: 'fan', volume: 0.2 } }]);
+});
+
+test('setting the volume before any sound is chosen marks none as last played', () => {
+  const f = fake();
+  f.audio.setVolume(0.7);
+  assert.deepEqual(f.audio.getState().ambience, { normal: { volume: 0.7 } });
+});

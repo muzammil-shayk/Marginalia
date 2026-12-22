@@ -4,6 +4,7 @@
  */
 
 import { fetchAnnotations, type Annotation } from './documentStorage';
+import { withoutHiddenWords } from './marksExport';
 import { migrateTextEntries } from './textMarks';
 
 export interface LastWords {
@@ -17,7 +18,9 @@ const said = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').tri
 const when = (e: Entry) => said(e.updatedAt) || said(e.createdAt);
 
 export function lastWords(stored: Annotation[]): LastWords {
-  const { marks, others } = migrateTextEntries(stored);
+  // Words under a black-out are never quoted back.
+  const shown = withoutHiddenWords(stored as unknown as Parameters<typeof withoutHiddenWords>[0]);
+  const { marks, others } = migrateTextEntries(shown as unknown as Annotation[]);
   const all = [...others, ...marks] as Entry[];
   /** The newest that qualifies; between equals (older marks have no time) the one stored last. */
   const newest = (ok: (e: Entry) => boolean) => all.reduce<Entry | undefined>((best, e) => (ok(e) && (!best || when(e) >= when(best)) ? e : best), undefined);

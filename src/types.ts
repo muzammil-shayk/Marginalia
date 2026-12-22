@@ -56,7 +56,8 @@ export type VariantKind = 'rain' | 'white' | 'pink' | 'brown' | 'pageTurn';
 export type ReadingMode = 'normal' | 'focus';
 /** The sound and volume (0-1) chosen for one reading mode. Choosing never starts it playing. */
 export interface AmbienceChoice {
-  kind: AmbientSound;
+  /** Absent when only the volume has been set, before any sound was chosen. */
+  kind?: AmbientSound;
   volume: number;
 }
 

@@ -195,7 +195,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
       window.removeEventListener('resize', fit);
     };
   }, [markEdges]);
-  useLayoutEffect(markEdges, [markEdges, shelves, size.k, shown]);
+  useLayoutEffect(markEdges, [markEdges, shelves, size.k, shown, typeReady]);
 
   /* The books' shadows on the back of the case are one plane of its own behind them, not a part of each book:
      a deep plane among the books' many faces is cut up by them and pieces of it are drawn in front. */
@@ -232,7 +232,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
     );
     root.querySelectorAll('.slot').forEach((el) => seen.observe(el));
     return () => seen.disconnect();
-  }, [shelves, shown]);
+  }, [shelves, shown, typeReady]);
 
   /* ── Finding things on the stage ── */
   const slotOf = (id: string) => shelfRef.current?.querySelector<HTMLElement>(`.slot[data-id="${CSS.escape(id)}"]`) ?? null;

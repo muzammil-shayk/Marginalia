@@ -264,7 +264,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ library, folder, setting
         theme={pointedTheme ?? chosen}
         chosen={!pointedTheme && chosen !== null}
         blank={blank}
-        stopped={ready ? here.length > 0 && stopped() : status === 'loading' && <></>}
+        stopped={ready ? (here.length > 0 || unsaved) && stopped() : status === 'loading' && <></>}
         tracker={ready && tracker}
         list={
           asList && (

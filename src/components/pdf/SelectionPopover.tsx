@@ -139,7 +139,7 @@ export const ThemeDots: React.FC<{
 const checkInk = (color: string) => {
   const m = /^#([0-9a-f]{6})$/i.exec(color);
   const light = m ? [0, 2, 4].reduce((sum, i, k) => sum + parseInt(m[1].slice(i, i + 2), 16) * [0.299, 0.587, 0.114][k], 0) > 150 : true;
-  return light ? '#1c1917' : '#f6f1e7';
+  return light ? '#181818' : '#ffffff';
 };
 
 /**
