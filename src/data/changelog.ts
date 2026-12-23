@@ -22,9 +22,36 @@ export interface ReleaseNote {
   highlights: ChangelogItem[];
 }
 
-export const CURRENT_APP_VERSION = '3.0.0';
+export const CURRENT_APP_VERSION = '3.0.1';
 
 export const CHANGELOG_RELEASES: ReleaseNote[] = [
+  {
+    version: '3.0.1',
+    title: 'Safer Saving of Your Marks',
+    date: 'December 2026',
+    summary:
+      'A small update. Marginalia tries harder to save your marks, and tells you when it cannot.',
+    highlights: [
+      {
+        category: 'fix',
+        title: 'Saving when a file is busy',
+        description:
+          'Another program, such as antivirus or a sync tool, can hold a book’s file for a moment. Marginalia now keeps trying to save for about a second. This mostly affects Windows.'
+      },
+      {
+        category: 'fix',
+        title: 'Marks that cannot be saved yet',
+        description:
+          'If your marks cannot be saved when you close a book, Marginalia keeps them while it stays open, tries again, shows them when you reopen the book, and tells you. Before, they could be lost without a message.'
+      },
+      {
+        category: 'fix',
+        title: 'A question before you quit',
+        description:
+          'If you quit while marks still cannot be saved, Marginalia now asks: "Your latest marks are not saved. Close anyway?"'
+      }
+    ]
+  },
   {
     version: '3.0.0',
     title: 'A Walnut Shelf, Folders and Reading Sounds',
