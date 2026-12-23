@@ -22,9 +22,47 @@ export interface ReleaseNote {
   highlights: ChangelogItem[];
 }
 
-export const CURRENT_APP_VERSION = '3.0.1';
+export const CURRENT_APP_VERSION = '3.0.2';
 
 export const CHANGELOG_RELEASES: ReleaseNote[] = [
+  {
+    version: '3.0.2',
+    title: 'Every Tool on the Toolbar',
+    date: 'December 2026',
+    summary:
+      'A small update. Tools and themes are now on the toolbar, with fixes for mark colours, swipes and page turns.',
+    highlights: [
+      {
+        category: 'improvement',
+        title: 'One button for each tool and theme',
+        description:
+          'Above an open book, in PDFs and in text books, every tool and every theme now has its own button in the toolbar. The “More tools” menu and the theme menu are gone.'
+      },
+      {
+        category: 'fix',
+        title: 'The colour of the theme you picked',
+        description:
+          'In a PDF, a mark now takes the colour of the theme you picked, whichever tool you were holding when you picked it. Before, it could get another theme’s colour.'
+      },
+      {
+        category: 'fix',
+        title: 'Swiping on a touchscreen',
+        description:
+          'In the 2-page view, a sideways swipe with a finger turns the page. On a zoomed-in PDF, your finger moves the page instead.'
+      },
+      {
+        category: 'fix',
+        title: 'Trackpad swipes',
+        description:
+          'On Windows, sideways two-finger swipes are now picked up more reliably, for turning pages and for the bookshelf. In a text book, one long swipe no longer turns two spreads.'
+      },
+      {
+        category: 'improvement',
+        title: 'A new line under the logo',
+        description: 'It now reads “Personal Studio for Margins”.'
+      }
+    ]
+  },
   {
     version: '3.0.1',
     title: 'Safer Saving of Your Marks',
