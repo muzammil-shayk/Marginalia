@@ -432,7 +432,7 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
   const winH = g ? g.bookH - g.padTop - g.padBottom : 0;
   const leftPage = 2 * spread + 1;
   return (
-    <div ref={hostRef} className={`w-full ${className}`}>
+    <div ref={hostRef} className={`w-full touch-pan-y touch-pinch-zoom ${className}`}>
       {g && (
         <div className="book-edges relative isolate mx-auto" style={{ width: g.bookW }}>
           {tabs && <BookEdges marks={placed} at={placeOf} first={leftPage} boxes={boxes} look={tabs.look} lit={tabs.lit} onOpen={tabs.onOpen} />}

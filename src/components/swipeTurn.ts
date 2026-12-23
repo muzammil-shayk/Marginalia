@@ -5,16 +5,26 @@
  * selected. Swiping left (towards the spine) turns forward, as in a paper book.
  */
 
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 /** Below this the movement was a tap or a wobble, not a swipe (a clear sideways movement). */
 export const SWIPE_MIN_PX = 60;
 /** A swipe slower than this is a drag. */
 export const SWIPE_MAX_MS = 800;
-/** Sideways trackpad scrolling, summed, that counts as one swipe. */
-export const WHEEL_SWIPE_PX = 90;
+const IS_APPLE = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+/**
+ * Sideways trackpad scrolling, summed, that counts as one swipe: `first` for a new gesture, `more` for
+ * one that runs on without a pause after a turn (its own momentum must not add up to a second one).
+ * Windows sends far fewer pixels for the same swipe: no speeding up, and divided by the display's scale.
+ */
+export const APPLE_REACH = { first: 90, more: 90 };
+export const WINDOWS_REACH = { first: 45, more: 180 };
 /** After a turn, further sideways scrolling is the same gesture's momentum, not a second swipe. */
 export const WHEEL_COOLDOWN_MS = 700;
+/** Without a wheel event for this long, the next one starts a new gesture. */
+export const WHEEL_PAUSE_MS = 200;
+/** How long the browser gets to scroll a strip itself before `createWheelPush` steps in. */
+export const PUSH_AFTER_MS = 80;
 
 /** +1 next, -1 previous, 0 not a swipe. Mostly sideways, far enough, quick enough. */
 export function swipeStep(dx: number, dy: number, ms: number): -1 | 0 | 1 {
@@ -22,38 +32,93 @@ export function swipeStep(dx: number, dy: number, ms: number): -1 | 0 | 1 {
   return dx < 0 ? 1 : -1;
 }
 
-type WheelLike = Pick<WheelEvent, 'ctrlKey' | 'deltaX' | 'deltaY' | 'preventDefault'>;
+type WheelLike = Pick<WheelEvent, 'ctrlKey' | 'deltaX' | 'deltaY' | 'timeStamp' | 'preventDefault'>;
 
 /**
- * Sideways trackpad scrolling summed into one swipe. While `blocked()` (a tool armed, text
- * selected) the wheel event is left alone, so the page can still scroll sideways.
+ * How far sideways movement is ahead of up/down after this event, never below 0. Judged over the
+ * gesture, not per event, so a few slanting events do not break up a sideways swipe.
+ */
+const leadAfter = (lead: number, e: WheelLike) => Math.max(0, lead + Math.abs(e.deltaX) - Math.abs(e.deltaY));
+
+/**
+ * A wheel listener that sums sideways trackpad scrolling into one swipe. While `blocked()` (a tool
+ * armed, text selected) the wheel event is left alone, so the page can still scroll sideways.
  */
 export function createWheelTurn(
   onStep: (step: 1 | -1) => void,
   blocked: () => boolean,
-  now: () => number = () => performance.now()
+  reach = IS_APPLE ? APPLE_REACH : WINDOWS_REACH
 ) {
-  let wheel = 0;
-  let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+  let x = 0;
+  let lead = 0;
+  let last = -Infinity;
+  let turned = false;
   let cooldownUntil = 0;
-  const onWheel = (e: WheelLike) => {
-    if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || blocked()) return;
+  return (e: WheelLike) => {
+    if (e.ctrlKey || blocked()) return;
+    // When it was made, not when it is handled: a slow machine must not stretch one swipe into two.
+    const t = e.timeStamp;
+    if (t - last > WHEEL_PAUSE_MS) {
+      x = lead = 0;
+      turned = false;
+    }
+    last = t;
+    lead = leadAfter(lead, e);
+    if (!lead) {
+      x = 0;
+      return;
+    }
     e.preventDefault();
-    const t = now();
-    if (t < cooldownUntil) return;
-    wheel += e.deltaX;
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(() => (wheel = 0), 200);
-    if (Math.abs(wheel) < WHEEL_SWIPE_PX) return;
-    onStep(wheel > 0 ? 1 : -1);
-    wheel = 0;
+    if (t < cooldownUntil) {
+      lead = 0;
+      return;
+    }
+    x += e.deltaX;
+    if (Math.abs(x) < (turned ? reach.more : reach.first)) return;
+    onStep(x > 0 ? 1 : -1);
+    x = lead = 0;
+    turned = true;
     cooldownUntil = t + WHEEL_COOLDOWN_MS;
   };
-  return { onWheel, dispose: () => clearTimeout(wheelTimer) };
+}
+
+/**
+ * A wheel listener for a strip that scrolls sideways inside a page that scrolls up and down. The
+ * browser gives a whole gesture to whatever its first event could scroll: when a sideways swipe
+ * starts with a pixel up or down (Windows sends whole pixels), that is the page, and the strip
+ * stands still. This scrolls the strip then, and only then: it stops as soon as the browser does.
+ */
+export function createWheelPush(el: { scrollLeft: number }, now: () => number = () => performance.now()) {
+  let lead = 0;
+  let last = -Infinity;
+  let since = 0;
+  /** Where the strip was left; elsewhere now, the browser is scrolling it. */
+  let at = 0;
+  let native = false;
+  return (e: WheelLike) => {
+    if (e.ctrlKey) return;
+    const t = now();
+    if (t - last > WHEEL_PAUSE_MS) lead = 0;
+    last = t;
+    const before = lead;
+    lead = leadAfter(lead, e);
+    if (!lead) return;
+    if (!before) {
+      since = t;
+      at = el.scrollLeft;
+      native = false;
+    }
+    if (Math.abs(el.scrollLeft - at) >= 1) native = true;
+    if (native || t - since < PUSH_AFTER_MS) return;
+    el.scrollLeft += e.deltaX;
+    at = el.scrollLeft;
+  };
 }
 
 /**
  * Turns `step` pages when the element under `ref` is swiped. `enabled` false detaches it.
+ * For a finger, the element needs `touch-action: pan-y pinch-zoom`: otherwise the browser takes the
+ * sideways movement as a pan and cancels the pointer.
  * `blocked` (read at the moment of the gesture) is true while a swipe must not turn, such as a
  * drawing tool being armed; text being selected always blocks it.
  */
@@ -63,35 +128,37 @@ export function useSwipeTurn(
   enabled = true,
   blocked?: () => boolean
 ): void {
+  // Read late, so a turn that makes a new `onStep` does not start the listeners, and their cooldown, afresh.
+  const latest = useRef({ onStep, blocked });
+  latest.current = { onStep, blocked };
   useEffect(() => {
     const el = ref.current;
     if (!el || !enabled) return;
     let start: { x: number; y: number; t: number; id: number } | null = null;
     const selecting = () => Boolean(window.getSelection()?.toString().trim());
+    const isBlocked = () => Boolean(latest.current.blocked?.());
 
     const onDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || !e.isPrimary || blocked?.() || selecting()) return;
+      if (e.pointerType === 'mouse' || !e.isPrimary || isBlocked() || selecting()) return;
       start = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     };
     const onUp = (e: PointerEvent) => {
       if (!start || e.pointerId !== start.id) return;
       const step = swipeStep(e.clientX - start.x, e.clientY - start.y, performance.now() - start.t);
       start = null;
-      if (step && !selecting() && !blocked?.()) onStep(step);
+      if (step && !selecting() && !isBlocked()) latest.current.onStep(step);
     };
     const onCancel = () => (start = null);
-    const wheelTurn = createWheelTurn(onStep, () => Boolean(blocked?.()) || selecting());
-    const onWheel = wheelTurn.onWheel;
+    const onWheel = createWheelTurn((step) => latest.current.onStep(step), () => isBlocked() || selecting());
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onCancel);
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
-      wheelTurn.dispose();
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [ref, onStep, enabled, blocked]);
+  }, [ref, enabled]);
 }

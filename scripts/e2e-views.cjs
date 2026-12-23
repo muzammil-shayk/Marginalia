@@ -11,6 +11,8 @@
  * 5. Text reader spread: a fold turn is gone within about 700 ms; key repeat moves one spread per press.
  * 6. The page number in 1, 2, 4 and 6 page views, and Keep reading landing on the saved page.
  * 7. The saved page survives failed answers, page edits, collapsing, quick presses and closing mid-turn.
+ * 8. By hand: a finger swiped sideways turns the text spread and the PDF book, pans a page zoomed wider
+ *    than the window, and moves the shelf; so does a sideways wheel. Up and down, neither turns.
  * Also in book view: quick turns never skip a pair, a turn asked for during another starts within
  * about 350 ms, a turning leaf is never painted over by the old page's marks, and two quick
  * presses onto a cold pair never start the leaf on unpainted pages.
@@ -863,6 +865,74 @@ async function main() {
   await landed('Lost place: a move in the same frame as a resize is saved', same, 32);
   // --- end lost place ---
   // --- end page number ---
+
+  // 8. Real touches and wheels over the DevTools protocol: made-up pointer events skip the browser's own panning.
+  win.webContents.debugger.attach('1.3');
+  const cdp = (method, params) => win.webContents.debugger.sendCommand(method, params);
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const mid = (selector) => js(`const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2) };`);
+  const finger = async ({ x, y }, dx, dy) => {
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 8; i++) await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(x + (dx * i) / 8), y: Math.round(y + (dy * i) / 8) }] });
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(1500);
+  };
+  const wheelBy = async ({ x, y }, deltaX, deltaY) => {
+    // On a clock, as a trackpad sends them; long enough for two turns, were the leftover to count.
+    const sent = [];
+    for (let i = 0; i < 12; i++) {
+      sent.push(cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY }));
+      await sleep(16);
+    }
+    await Promise.all(sent);
+    await sleep(1500);
+  };
+  const enter = async (session, ready) => {
+    await win.loadURL(base);
+    await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
+    await win.loadURL(base);
+    await waitFor(ready);
+    await sleep(2500);
+  };
+  /** Left page after each: finger left, finger right, finger up, wheel sideways, wheel down. */
+  const byHand = async (selector, left) => {
+    const at = await mid(selector);
+    const seen = [];
+    for (const move of [() => finger(at, -200, 10), () => finger(at, 200, -10), () => finger(at, 5, -150), () => wheelBy(at, 20, 2), () => wheelBy(at, 2, 20)]) {
+      await move();
+      seen.push(await js(left));
+    }
+    return seen.join();
+  };
+
+  await enter(readerSession, ['.spread-book > .spread-folio']);
+  const textHand = await byHand('.spread-book', folio);
+  check('By hand: the text spread turns with a finger and a sideways wheel, never up or down', textHand === '3,1,1,3,3', textHand);
+
+  await api(`/documents/${pdf.id}/reading-state`, 'PUT', { readingState: { scale: 1, page: 1, viewMode: 'spread' } });
+  await enter({ currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} }, ['.spread-book [data-page-number][data-painted]']);
+  const leftPage = `return document.querySelector('.spread-book [data-page-number]:not([data-offstage])')?.dataset.pageNumber;`;
+  const pdfHand = await byHand('.spread-book', leftPage);
+  check('By hand: the PDF book turns with a finger and a sideways wheel, never up or down', pdfHand === '3,1,1,3,3', pdfHand);
+  const area = await mid('[data-annotation-surface]');
+  for (let i = 0; i < 6; i++) await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...area, deltaX: 0, deltaY: -30, modifiers: 2 });
+  await sleep(2000);
+  const across = `return Math.round(document.querySelector('[data-annotation-surface]').scrollLeft);`;
+  const panFrom = await js(across);
+  await finger(area, -200, 10);
+  const panned = (await js(across)) - panFrom;
+  check('By hand: zoomed in wider than the window, a finger pans the page and does not turn it', panned > 100 && (await js(leftPage)) === '3', `panned ${panned} px, page ${await js(leftPage)}`);
+
+  for (let i = 0; i < 40; i++) await api('/documents', 'POST', { title: `Shelved ${i}`, text: 'One line.', format: 'TXT' });
+  await enter({ currentScreen: 'home', uploadedLibrary: [], documentNotes: {}, documentFormats: {} }, ['.shelf .slot']);
+  const along = `return Math.round(document.querySelector('.shelf').scrollLeft);`;
+  const shelfAt = await mid('.shelf');
+  await wheelBy(shelfAt, 20, 2);
+  const wheeled = await js(along);
+  await finger(shelfAt, -200, 10);
+  const fingered = (await js(along)) - wheeled;
+  check('By hand: the shelf moves with a sideways wheel and with a finger', wheeled > 100 && fingered > 100, `wheel ${wheeled} px, finger ${fingered} px`);
+  win.webContents.debugger.detach();
 
   win.destroy();
   fs.rmSync(store, { recursive: true, force: true });

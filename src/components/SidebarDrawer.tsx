@@ -70,7 +70,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             <div className="drawer-brand">
               <div>
                 <img src={logo} alt="Marginalia" />
-                <p>Personal Atelier for Margins</p>
+                <p>Personal Studio for Margins</p>
               </div>
               <button type="button" className="icon-btn" onClick={onClose} aria-label="Close menu">
                 <X />

@@ -88,7 +88,7 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
           {/* The wordmark does not fit the rail, so the app icon stands in for it. */}
           <img src={rail ? '/favicon.png' : logo} alt="" />
         </button>
-        <p className={rail ? 'sr-only' : undefined}>Personal Atelier for Margins</p>
+        <p className={rail ? 'sr-only' : undefined}>Personal Studio for Margins</p>
       </div>
 
       <nav className="side-nav" aria-label="Main">

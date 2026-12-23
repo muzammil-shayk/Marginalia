@@ -29,6 +29,7 @@ import { makeMaterials } from './shelf/materials';
 import { Book, bookTabs, TitlePage } from './shelf/ShelfBook';
 import { DeskCard } from './shelf/DeskCard';
 import { DeskEdge, useBookTabs } from './shelf/DeskTabs';
+import { createWheelPush } from './swipeTurn';
 import { HoverTooltip } from './HoverTooltip';
 import { bookDrop, startBookDrag } from './home/bookDrag';
 
@@ -510,6 +511,15 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ title, tools, groups, byMo
     reveal(deskRequest);
     take(deskRequest);
   }, [deskRequest, byId, shown]);
+
+  // A sideways swipe the browser gave to the page instead still moves the shelf.
+  useEffect(() => {
+    const el = shelfRef.current;
+    if (!el) return;
+    const onWheel = createWheelPush(el);
+    el.addEventListener('wheel', onWheel, { passive: true });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [shown]);
 
   // A chosen theme brings its books forward; if none of them is in sight, the shelf goes to the first.
   useEffect(() => {

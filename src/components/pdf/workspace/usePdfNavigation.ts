@@ -296,6 +296,20 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   }, []);
   // A sideways swipe (finger, pen, trackpad) turns the book too.
   useSwipeTurn(scrollRef, stepBook, bookOn, swipeBlocked);
+  // A sideways finger turns while the book fits across; zoomed in wider than the window, it pans.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el?.firstElementChild || !bookOn || !bookEl) return;
+    const observer = new ResizeObserver(() => {
+      el.style.touchAction = el.scrollWidth > el.clientWidth ? '' : 'pan-y pinch-zoom';
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild);
+    return () => {
+      observer.disconnect();
+      el.style.touchAction = '';
+    };
+  }, [bookOn, bookEl]);
 
   // In the book the page number is the open pair's left page, however the page was asked for.
   useLayoutEffect(() => {

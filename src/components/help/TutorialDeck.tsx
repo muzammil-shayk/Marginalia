@@ -73,12 +73,9 @@ export const TutorialDeck: React.FC<{ ids: string[]; children?: React.ReactNode 
   latest.current = step;
   useEffect(() => {
     const el = root.current!;
-    const wheel = createWheelTurn((by) => latest.current(by), () => false);
-    el.addEventListener('wheel', wheel.onWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', wheel.onWheel);
-      wheel.dispose();
-    };
+    const onWheel = createWheelTurn((by) => latest.current(by), () => false);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
   // The deck follows a sideways drag; a mostly up-and-down one is left to scroll the page.

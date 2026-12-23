@@ -690,7 +690,7 @@ export const CHANGELOG_RELEASES: ReleaseNote[] = [
         category: 'feature',
         title: 'Renamed sections',
         description:
-          'The app now speaks in your terms: My Readings, My Margins Tracker, My Collections, Custom Annotations, and Personal Atelier for Margins, all stored on this device.'
+          'The app now speaks in your terms: My Readings, My Margins Tracker, My Collections, Custom Annotations, and Personal Studio for Margins, all stored on this device.'
       },
       {
         category: 'feature',
