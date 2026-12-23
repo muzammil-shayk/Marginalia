@@ -84,7 +84,7 @@ export function usePageEdits(deps: UsePageEditsDeps) {
         return;
       }
       setFileVersion((v) => v + 1);
-      if (!outcome.reloaded) setFailure('The page was added, but this document\'s marks could not be re-read. Reopen it before marking anything else — nothing more is saved until you do.');
+      if (!outcome.reloaded) setFailure('The page was added, but this document\'s marks could not be re-read. Reopen it before marking anything else. Nothing more is saved until you do.');
       setInsertPageMenuOpen(false);
       if (outcome.result.insertedPages.length) jumpInto(outcome.result.insertedPages[0]);
     } finally {
@@ -119,7 +119,7 @@ export function usePageEdits(deps: UsePageEditsDeps) {
           return;
         }
         setFileVersion((v) => v + 1);
-        if (!outcome.reloaded) setFailure('The page was deleted, but this document\'s marks could not be re-read. Reopen it before marking anything else — nothing more is saved until you do.');
+        if (!outcome.reloaded) setFailure('The page was deleted, but this document\'s marks could not be re-read. Reopen it before marking anything else. Nothing more is saved until you do.');
         // The page that took the deleted one's place, or the new last page if it was the last one.
         jumpInto(Math.min(pageNumber, outcome.result.pageCount));
       } finally {

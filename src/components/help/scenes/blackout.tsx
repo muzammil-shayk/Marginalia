@@ -27,7 +27,7 @@ export const blackout: Scene = {
     'Words covers the text you drag across, Box covers a rectangle, and Freehand covers whatever you draw over. On a scanned page, Words draws a box.',
     'If you choose “Keep the text underneath”, the names are hidden from view but can still be copied or searched in the file.',
     'Removing them turns those pages into pictures, so their other words can no longer be selected or searched. The other pages stay as they are, but the copy loses its bookmarks.',
-    'Your own document keeps its words: only the exported copy changes.'
+    'Your own document keeps its words, hidden from search and copying in Marginalia. Only an exported copy can remove them.'
   ],
   alt: 'Three names in a letter are covered with black bars. On export, the app asks what to do with the words underneath, and “Remove the hidden text too” is chosen. In the exported copy, a search for Margaret finds no matches.',
   height: 384,

@@ -194,7 +194,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   }
 ];
 
-/** `onShowGuide` takes the reader to the guide on Help ("See the full guide", last step). */
+/** `onShowGuide` takes the reader to the guide on Help ("See all tutorials", last step). */
 export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: boolean; onShowGuide?: () => void }> = ({ open, onClose, isDark, onShowGuide }) => {
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -291,7 +291,7 @@ export const Tutorial: React.FC<{ open: boolean; onClose: () => void; isDark: bo
                   }}
                   className="btn plain"
                 >
-                  See the full guide
+                  See all tutorials
                 </button>
               )}
               {index > 0 && (

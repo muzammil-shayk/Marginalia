@@ -62,7 +62,7 @@ export const LayerBoxes: React.FC<LayerBoxesProps> = ({ annotations, gestureHand
                 onEdit(a.id);
               }}
               data-mark-ui=""
-              title={a.locked ? 'Locked in place — unlock to move' : 'Drag to move, corner to resize'}
+              title={a.locked ? 'Locked in place. Unlock to move.' : 'Drag to move, corner to resize'}
               className="absolute group"
               style={{
                 ...rectStyle(a.box!),
@@ -162,7 +162,7 @@ export const LayerBoxes: React.FC<LayerBoxesProps> = ({ annotations, gestureHand
                 onEdit(a.id);
               }}
               data-mark-ui=""
-              title={a.locked ? 'Locked in place — unlock to move' : 'Drag to move, corner to resize'}
+              title={a.locked ? 'Locked in place. Unlock to move.' : 'Drag to move, corner to resize'}
               className="absolute group"
               style={{
                 ...rectStyle(a.box!),

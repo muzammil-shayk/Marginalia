@@ -627,7 +627,7 @@ app.put("/api/documents/:id/reading-state", async (req, res) => {
   res.json({ saved: true });
 });
 
-/** Text read off a scanned PDF's pages (OCR, run in the app only when the reader asks for it). */
+/** Text read off a scanned PDF's pages (OCR, run in the app for pages in view and on request). */
 app.get("/api/documents/:id/ocr", async (req, res) => {
   res.json({ pages: await getOcrPages(req.params.id) });
 });

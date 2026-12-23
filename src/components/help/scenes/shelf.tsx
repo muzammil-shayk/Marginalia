@@ -81,10 +81,10 @@ export const shelf: Scene = {
     </>
   ),
   more: [
-    'The desk shows how far you have read, and the marks in the book by theme. Click a theme to step through its marks.',
+    'The desk shows how far you have read and lists the book’s tabs. Click a tab to open the book there, or pick a theme and choose Step through.',
     'Add to folder on the desk, or a right-click on a spine, does the same as dragging. New folder is in the sidebar.',
     'Click the plate under a group to open that folder on a page of its own.',
-    'A gold ribbon over a spine means the book has marks in it.'
+    'Paper tabs standing out of the top of a book mean it has marks in it, in their theme colours.'
   ],
   alt: 'Books stand on a shelf, two of them together over a plate that reads Gothic. Walden leaves the shelf, turns and opens on the desk below, beside its title and a Read button. Then The House of Usher is dragged in among the Gothic books: they make room, and the plate’s number goes from 2 to 3.',
   height: 500,

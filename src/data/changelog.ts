@@ -22,9 +22,72 @@ export interface ReleaseNote {
   highlights: ChangelogItem[];
 }
 
-export const CURRENT_APP_VERSION = '2.13.0';
+export const CURRENT_APP_VERSION = '3.0.0';
 
 export const CHANGELOG_RELEASES: ReleaseNote[] = [
+  {
+    version: '3.0.0',
+    title: 'A Walnut Shelf, Folders and Reading Sounds',
+    date: 'December 2026',
+    summary:
+      'Marginalia looks and feels new: a walnut bookshelf with folders, a calmer reader with paper tabs and optional sound, and black-outs that now hide words inside the app too.',
+    highlights: [
+      {
+        category: 'feature',
+        title: 'A new My Collections',
+        description:
+          'Your books stand in a walnut bookcase, with a new sidebar beside it. Take one down and it flies to an open page below. "Where you stopped" shows your last marked passage and takes you back to your page, with My Margins Tracker beside it.'
+      },
+      {
+        category: 'feature',
+        title: 'Folders',
+        description:
+          'Group your books in folders. Make one from the sidebar, then drag books onto it. Deleting a folder keeps its books.'
+      },
+      {
+        category: 'feature',
+        title: 'Sounds for reading',
+        description:
+          'Play rain, a fan, a stream, or white, pink or brown noise from the speaker button above an open book. It never starts by itself. The 2-page view can make a page-turn sound, which you can switch off. In Settings, Try lets you hear each version before you choose.'
+      },
+      {
+        category: 'feature',
+        title: 'Paper tabs and a new toolbar',
+        description:
+          'Every mark now shows as a paper tab at the page edge, in its theme colour, and the reader has a new toolbar. On PDFs you can hide the notes in the margin, and set a text box in bold, italic or another font.'
+      },
+      {
+        category: 'improvement',
+        title: 'Collapse to marks folds like paper',
+        description:
+          'The unmarked text now folds away and opens again like paper, in PDFs and in text books. With reduced motion on, it changes at once.'
+      },
+      {
+        category: 'fix',
+        title: 'Blacked-out words stay hidden',
+        description:
+          'Words you black out on a PDF no longer show up in search, copied text, marks lists, My Margins Tracker or My Collections. Your stored file is not changed: to remove the words from a copy you share, export it and choose "Remove the hidden text too".'
+      },
+      {
+        category: 'improvement',
+        title: 'New colours and a new focus mode',
+        description:
+          'Neutral white pages, a black dark mode and a mustard accent take the place of cream. Focus mode is now a deep blue-green room around your page.'
+      },
+      {
+        category: 'improvement',
+        title: 'Tutorials you can watch',
+        description:
+          'Help now shows 21 short demos that play on screen, with a list of keyboard shortcuts you can search. Three of them sit in a stack of cards at the foot of My Collections.'
+      },
+      {
+        category: 'improvement',
+        title: 'Tidier pages',
+        description:
+          'Settings, My Margins Tracker, Help and Add Document have new layouts that are easier to scan.'
+      }
+    ]
+  },
   {
     version: '2.13.0',
     title: 'Tutorial Cards That Show Every Step',

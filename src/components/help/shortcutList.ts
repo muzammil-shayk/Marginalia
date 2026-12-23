@@ -38,7 +38,7 @@ export const SHORTCUT_GROUPS: { title: string; rows: Shortcut[] }[] = [
       { keys: [`${MOD}F`], does: 'Find words in the open document and step through them', also: 'search' },
       { keys: [`${MOD}G`], does: 'Next match, while Find is open', also: 'search again' },
       { keys: isMac ? ['⇧⌘G'] : ['Ctrl+Shift+G'], does: 'Previous match, while Find is open', also: 'search back' },
-      { keys: ['/'], does: 'Search your books on My Readings', also: 'slash library find' },
+      { keys: ['/'], does: 'Filter your books by title on My Readings', also: 'slash library find search' },
       { keys: ['C'], does: 'Collapse to marks: only what you marked stays', also: 'fold hide' },
       { keys: ['F'], does: 'Focus mode: everything but the page steps back', also: 'full screen distraction' },
       { keys: ['T'], does: 'In focus mode, bring the tools in or put them away', also: 'toolbar palette' }

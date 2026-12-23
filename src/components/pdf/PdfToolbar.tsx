@@ -134,7 +134,7 @@ export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType;
       id: 'terminology',
       label: 'Terminology',
       icon: Tag,
-      hint: 'Select a term to mark it as terminology — always in the colour set in Settings'
+      hint: 'Select a term to mark it as terminology, always in the colour set in Settings'
     }
   ],
   [
@@ -149,7 +149,7 @@ export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType;
       id: 'bracket',
       label: 'Bracket',
       icon: Braces,
-      hint: 'Drag down a margin to brace a passage — choose which way it opens below'
+      hint: 'Drag down a margin to brace a passage. Choose which way it opens below.'
     }
   ],
   [

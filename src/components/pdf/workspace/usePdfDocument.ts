@@ -80,7 +80,7 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
         // an empty set we never actually read would erase this document's marks from disk. The
         // workspace stays read-only until a real read succeeds.
         setFailure(
-          'Could not read this document’s marks, so nothing can be saved. Close the workspace and open it again — your existing marks are untouched on disk.'
+          'Could not read this document’s marks, so nothing can be saved. Close the workspace and open it again. Your existing marks are untouched on disk.'
         );
         return;
       }
@@ -114,7 +114,7 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
             setFailure(
               (current) =>
                 current ??
-                'Your most recent marks could not be saved to disk, so they exist only in this window. Do not close it until the Saved tick returns — every further change tries again.'
+                'Your most recent marks could not be saved to disk, so they exist only in this window. Do not close it until the Saved tick returns. Every further change tries again.'
             );
           }
         }

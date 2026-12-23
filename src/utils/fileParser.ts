@@ -124,10 +124,9 @@ async function parsePdf(file: File, title: string): Promise<ParseResult> {
       title,
       text:
         `${title}\n\n` +
-        'This PDF has no text layer — it is a scan, or a document built from page images. ' +
-        'You can read it and annotate it by hand, but selecting text and searching it need ' +
-        'machine-readable words, which this file does not carry. ' +
-        'Running it through OCR first would restore them.',
+        'This PDF has no text layer. It is a scan, or a document built from page images. ' +
+        'You can read it and annotate it. Marginalia reads English words on each page as you view it, ' +
+        'so you can then select and search them.',
       pageCount: pdf.numPages,
       format: 'PDF',
       textLayerMissing: true

@@ -286,7 +286,7 @@ export const BracketSidePicker: React.FC<{
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onChange(side)}
-        title={side === 'left' ? 'Opens to the right — for the left margin' : 'Opens to the left — for the right margin'}
+        title={side === 'left' ? 'Opens to the right, for the left margin' : 'Opens to the left, for the right margin'}
         className={segment((value ?? 'left') === side)}
       >
         <span className="font-mono text-[13px] leading-none">{side === 'left' ? '{' : '}'}</span>

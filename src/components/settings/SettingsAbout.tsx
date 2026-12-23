@@ -42,7 +42,7 @@ export const SettingsAbout: React.FC<SettingsAboutProps> = ({ appInfo, autoUpdat
           <div role="status" className="[overflow-wrap:anywhere]">
             {updateStatus.state === 'checking' && <span className="text-[var(--muted)]">Checking for updates…</span>}
             {updateStatus.state === 'not-available' && <span className="text-[var(--muted)]">You&apos;re up to date.</span>}
-            {updateStatus.state === 'available' && <span className="text-[var(--muted)]">Version {updateStatus.version} found — downloading…</span>}
+            {updateStatus.state === 'available' && <span className="text-[var(--muted)]">Version {updateStatus.version} found. Downloading…</span>}
             {updateStatus.state === 'downloading' && (
               <>
                 <span className="text-[var(--muted)] block mb-1.5">Downloading update… {updateStatus.percent}%</span>
@@ -143,7 +143,7 @@ export const SettingsAbout: React.FC<SettingsAboutProps> = ({ appInfo, autoUpdat
         </a>
       </div>
       <p className="set-note mt-3">
-        "Marginalia" is the name of this app only — it is not affiliated with any other project or service that happens to share the name.
+        "Marginalia" is the name of this app only. It is not affiliated with any other project or service that happens to share the name.
       </p>
     </section>
   </>

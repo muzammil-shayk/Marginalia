@@ -132,7 +132,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         </p>
         {query.trim().length < 2 ? (
           <p className="px-3 py-5 text-[var(--muted)]">
-            Type to search everything on this computer — the words you highlighted, your notes, a theme's name, terminology, and the
+            Type to search everything on this computer: the words you highlighted, your notes, a theme's name, terminology, and the
             full text of every book.
           </p>
         ) : !searching && hits.length === 0 ? (

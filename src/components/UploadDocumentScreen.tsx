@@ -235,7 +235,7 @@ export const UploadDocumentScreen: React.FC<UploadDocumentScreenProps> = ({
         <header className="app-drag page-head">
           <div>
             <h1 className="title-hand">Add Document</h1>
-            <p className="mt-1 text-[15px] text-[var(--text-2)]">Files open in the annotating workspace.</p>
+            <p className="mt-1 text-[15px] text-[var(--text-2)]">PDF and HTML open as pages. EPUB, DOCX and text open in the reader.</p>
           </div>
         </header>
 
@@ -267,14 +267,14 @@ export const UploadDocumentScreen: React.FC<UploadDocumentScreenProps> = ({
               <p role="status" className="text-[var(--muted)]">
                 {selectedFile && typeof parsedText === 'string'
                   ? textLayerMissing
-                    ? 'No text layer — opens for reading and hand annotation'
+                    ? 'Page images only. Words are read as you view each page.'
                     : `${plural(parsedText.split(/\s+/).filter(Boolean).length, 'word')} extracted cleanly` +
                       (parsedFormat === 'HTML'
                         ? inlinedAssets > 0
                           ? ` • ${plural(inlinedAssets, 'image')} embedded`
                           : ' • no images found beside it'
                         : '')
-                  : 'PDF, HTML, TXT, DOCX and EPUB — drop the whole folder for an HTML book'}
+                  : 'PDF, HTML, TXT, DOCX and EPUB. For an HTML book, drop the whole folder.'}
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2.5">
@@ -290,9 +290,8 @@ export const UploadDocumentScreen: React.FC<UploadDocumentScreenProps> = ({
             <p className="mt-3 flex items-start gap-2 text-[var(--text-2)]">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                This PDF is made of page images, with no text layer. It will open in the viewer and every annotation tool works on it
-                — but text selection and search need machine-readable words, so those stay unavailable until the file is run through
-                OCR.
+                This PDF is made of page images. Every drawing tool works on it. Marginalia reads English words on each page as you
+                view it, on this computer, so you can then select and search them.
               </span>
             </p>
           )}
@@ -312,7 +311,7 @@ export const UploadDocumentScreen: React.FC<UploadDocumentScreenProps> = ({
               Paste text
             </h2>
             <label htmlFor="paste-text" className="set-note block">
-              Annotations for excerpts — paste text here
+              Annotations for excerpts: paste text here
             </label>
             <input
               id="paste-name"

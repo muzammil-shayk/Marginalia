@@ -108,7 +108,7 @@ export const CustomColors: React.FC<{
       Your colours
     </h2>
     <p className="set-note mb-3">
-      These appear in every colour picker in the annotating workspace, next to your themes — for ink that is just ink, without
+      These appear in every colour picker in the annotating workspace, next to your themes, for ink that is just ink, without
       inventing a theme to justify it.
     </p>
     {settings.customColors?.length ? (

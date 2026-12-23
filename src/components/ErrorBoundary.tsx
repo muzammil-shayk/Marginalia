@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="w-full max-w-md space-y-3">
           <h3 className="title-hand text-[34px]">Something went wrong</h3>
           <p className="text-[var(--text-2)]">
-            This screen ran into an unexpected problem. Your documents and annotations are safe on disk — nothing was lost.
+            This screen ran into an unexpected problem. Your documents and annotations are safe on disk. Nothing was lost.
           </p>
           {/* The message itself, because a desktop user has no developer console to open. */}
           {this.state.error?.message && <p className="font-mono text-[11.5px] text-[var(--muted)] break-words">{this.state.error.message}</p>}
