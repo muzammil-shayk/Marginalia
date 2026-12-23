@@ -21,6 +21,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -86,9 +87,7 @@ async function run(store) {
       return null;
     `);
   const s = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(s))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, s);
   // Small enough that pages 1 and 2 are both on screen.
   const twoInView = async () => {
     await until(`return document.querySelector('[data-page-number="1"][data-painted]');`);
@@ -215,9 +214,7 @@ async function run(store) {
   const plain = await api('/documents', 'POST', { title: 'Plain', text: 'Plain', format: 'PDF', filename: 'plain.pdf' });
   await fetch(`${base}/api/documents/${plain.id}/original?filename=plain.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.from(await textDoc.save()) });
   const s2 = { ...s, analysisDoc: { title: plain.title, text: '', format: 'PDF', docId: plain.id } };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(s2))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, s2);
   await until(`return document.querySelector('[data-page-number="1"] .marginalia-text-layer span');`);
   await sleep(800);
   await dragOn(1, [0.1, 0.12], [0.6, 0.12]);
@@ -229,9 +226,7 @@ async function run(store) {
   const scan2 = await api('/documents', 'POST', { title: 'Scan two', text: 'A scanned page', format: 'PDF', filename: 'scan2.pdf' });
   await fetch(`${base}/api/documents/${scan2.id}/original?filename=scan2.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await scannedPdf() });
   const ocrOnDisk2 = () => (fs.existsSync(path.join(store, 'ocr', scan2.id)) ? fs.readdirSync(path.join(store, 'ocr', scan2.id)) : []);
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify({ ...s, analysisDoc: { title: scan2.title, text: '', format: 'PDF', docId: scan2.id } }))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, { ...s, analysisDoc: { title: scan2.title, text: '', format: 'PDF', docId: scan2.id } });
   await twoInView();
   await dragOn(2, LINE_FROM, LINE_TO);
   await until(`return document.querySelector('[data-page-number="2"] [data-ocr-page]');`, 10000);

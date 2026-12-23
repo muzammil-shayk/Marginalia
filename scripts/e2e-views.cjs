@@ -24,6 +24,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -85,9 +86,7 @@ async function main() {
   const TOOLBAR = '[role="radiogroup"][aria-label="Pages in view"], [aria-label^="View:"]';
   const open = async () => {
     const session = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-    await win.loadURL(base);
-    await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-    await win.loadURL(base);
+    await openSession(win, base, session);
     // Slow runners (Windows CI) take longer than any fixed wait; a missing toolbar shows up in press().
     await waitFor([TOOLBAR, '[data-page-number][data-painted]']);
   };
@@ -321,9 +320,7 @@ async function main() {
   const paras = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. I met a traveller from an antique land who said: two vast and trunkless legs of stone stand in the desert.`);
   const txt = await api('/documents', 'POST', { title: 'Traveller', text: paras.join('\n\n'), format: 'TXT' });
   const readerSession = { currentScreen: 'reader', analysisDoc: { title: txt.title, text: '', format: 'TXT', docId: txt.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(readerSession))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, readerSession);
   await waitFor(['.spread-book > .spread-folio']);
   await sleep(1500);
   const folio = `return document.querySelector('.spread-book > .spread-folio')?.textContent;`;
@@ -369,11 +366,7 @@ async function main() {
   const long = await api('/documents', 'POST', { title: 'Long', text: 'Page 1', format: 'PDF', filename: 'long.pdf' });
   await fetch(`${base}/api/documents/${long.id}/original?filename=long.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await samplePdf(24) });
   const longSession = { currentScreen: 'workspace', analysisDoc: { title: long.title, text: '', format: 'PDF', docId: long.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  const openLong = async (session) => {
-    await win.loadURL(base);
-    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-    await win.loadURL(base);
-  };
+  const openLong = (session) => openSession(win, base, session, { fresh: true });
   const savedPage = async () => (await api(`/documents/${long.id}/reading-state`)).readingState?.page;
   /** Scrolls page `n` to the top; returns what the scroll pill says and the page saved after. */
   const showPage = async (n) => {
@@ -433,8 +426,7 @@ async function main() {
   for (const scale of [0.9, openingScale]) {
     await openLong({ ...longSession, currentScreen: 'home' });
     await api(`/documents/${long.id}/reading-state`, 'PUT', { readingState: { scale, page: 13, viewMode: 'single' } });
-    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(longSession))}); return true;`);
-    await win.loadURL(base);
+    await openLong(longSession);
     await sleep(5000);
     check(`A plain open keeps the saved page (saved zoom ${scale.toFixed(2)})`, (await savedPage()) === 13, `saved ${await savedPage()}`);
   }
@@ -446,8 +438,7 @@ async function main() {
     if (annotations.length) await api(`/documents/${doc.id}/annotations`, 'PUT', { annotations });
     await api(`/documents/${doc.id}/reading-state`, 'PUT', { readingState: { scale: 0.8, page: 1, viewMode } });
     await openLong({ ...longSession, currentScreen: 'home' });
-    await js(`localStorage.clear(); sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify({ ...longSession, analysisDoc: { ...longSession.analysisDoc, title: doc.title, docId: doc.id } }))}); return true;`);
-    await win.loadURL(base);
+    await openLong({ ...longSession, analysisDoc: { ...longSession.analysisDoc, title: doc.title, docId: doc.id } });
     await waitFor([TOOLBAR, '[data-page-number="1"][data-page-sized="true"]']);
     await sleep(2000);
     return doc.id;
@@ -542,6 +533,7 @@ async function main() {
       }
       const find = () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Keep reading'));
       for (const t0 = performance.now(); !find() && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 50));
+      if (!find()) throw new Error('no Keep reading button: ' + JSON.stringify({ session: sessionStorage.getItem('marginalia_session'), screen: document.body.innerText.slice(0, 300) }));
       find().click();
       for (const t0 = performance.now(); !document.querySelector('[data-page-number]') && performance.now() - t0 < 8000; ) await new Promise((r) => setTimeout(r, 20));
       return true;
@@ -894,9 +886,7 @@ async function main() {
     await sleep(1500);
   };
   const enter = async (session, ready) => {
-    await win.loadURL(base);
-    await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-    await win.loadURL(base);
+    await openSession(win, base, session);
     await waitFor(ready);
     await sleep(2500);
   };

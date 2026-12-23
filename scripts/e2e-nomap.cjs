@@ -18,6 +18,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -60,9 +61,7 @@ async function main() {
       return null;
     `);
   const s = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(s))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, s);
   if (!(await until(`return document.querySelector('[data-page-number="1"][data-painted] .marginalia-text-layer span');`))) throw new Error(`page 1 never painted: ${await js(`return JSON.stringify({ pages: document.querySelectorAll('[data-page-number]').length, painted: Boolean(document.querySelector('[data-page-number="1"][data-painted]')), layer: document.querySelector('[data-page-number="1"] .marginalia-text-layer')?.innerHTML.slice(0, 200), body: document.body.innerText.slice(0, 200) });`)}`);
   const ocrOnDisk = () => (fs.existsSync(path.join(store, 'ocr', pdf.id)) ? fs.readdirSync(path.join(store, 'ocr', pdf.id)) : []);
   const marks = async () => (await api(`/documents/${pdf.id}/annotations`)).annotations || [];

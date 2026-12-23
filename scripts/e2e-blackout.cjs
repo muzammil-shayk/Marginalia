@@ -20,6 +20,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 const zlib = require('zlib');
 
 const ROOT = path.join(__dirname, '..');
@@ -101,9 +102,7 @@ async function main() {
     if (!ok) throw new Error('the workspace never showed its tools and page 1');
   };
   const session = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, session);
   await ready();
 
   // 1. Words mode.
@@ -208,8 +207,7 @@ async function main() {
   await fetch(`${base}/api/documents/${book.id}/original?filename=turns.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.from(await turns.save()) });
   await fetch(`${base}/api/documents/${book.id}/annotations`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ annotations: [{ ...over, page: 1, rects: [{ x: 0.1, y: 0.5, w: 0.5, h: 0.03 }], quote: 'a mark' }] }) });
   await api(`/documents/${book.id}/reading-state`, 'PUT', { readingState: { scale: 1, page: 1, viewMode: 'spread' } });
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify({ ...session, analysisDoc: { ...session.analysisDoc, title: book.title, docId: book.id } }))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, { ...session, analysisDoc: { ...session.analysisDoc, title: book.title, docId: book.id } });
   await ready();
   const key = (k) => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true })); return true;`);
   /** The open book, drawn, its next turn built and no fold left over it; or what is missing. */

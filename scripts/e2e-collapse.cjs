@@ -29,6 +29,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,9 +93,7 @@ async function main() {
     `);
   const open = async (screen, doc, format, ready) => {
     const session = { currentScreen: screen, analysisDoc: { title: doc.title, text: '', format, docId: doc.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-    await win.loadURL(base);
-    await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-    await win.loadURL(base);
+    await openSession(win, base, session);
     if (!(await waitFor(ready))) throw new Error(`${screen} never showed ${ready}`);
   };
   const pressC = () => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })); return true;`);

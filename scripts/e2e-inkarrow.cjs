@@ -18,6 +18,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 const zlib = require('zlib');
 
 const ROOT = path.join(__dirname, '..');
@@ -99,9 +100,7 @@ async function main() {
   };
 
   const session = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(session))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, session);
   const ok = await js(`
     for (const t0 = performance.now(); performance.now() - t0 < 20000; await new Promise((r) => setTimeout(r, 100)))
       if (document.querySelector('button[data-mark-tool][aria-label^="Freehand arrow"]') && document.querySelector('[data-page-number="1"] .marginalia-text-layer span')) return true;
@@ -120,17 +119,21 @@ async function main() {
       await new Promise((r) => setTimeout(r, 100));
       return find()?.getAttribute('aria-pressed') ?? 'missing';
     `);
-  /** Draws through page-fraction points on page 1 with real mouse input. */
+  /**
+   * Draws through page-fraction points on page 1 with real mouse input. Each move waits until the page has had
+   * the one before: Chromium hands over one move a frame, so on a slow machine moves sent on a timer are merged.
+   */
   const draw = async (points) => {
     const box = await js(`const r = document.querySelector('[data-page-number="1"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height };`);
     const at = (p) => ({ x: Math.round(box.x + p.x * box.w), y: Math.round(box.y + p.y * box.h) });
     wc.focus();
     const first = at(points[0]);
     wc.sendInputEvent({ type: 'mouseMove', ...first });
+    await js(`window.dragMoves = 0; window.onpointermove = (e) => { if (e.buttons) window.dragMoves++; }; return true;`);
     wc.sendInputEvent({ type: 'mouseDown', ...first, button: 'left', clickCount: 1 });
-    for (const p of points.slice(1)) {
+    for (const [i, p] of points.slice(1).entries()) {
       wc.sendInputEvent({ type: 'mouseMove', ...at(p), button: 'left', modifiers: ['leftButtonDown'] });
-      await sleep(16);
+      await js(`for (const t0 = performance.now(); window.dragMoves <= ${i} && performance.now() - t0 < 2000; ) await new Promise((r) => setTimeout(r, 4)); return true;`);
     }
     wc.sendInputEvent({ type: 'mouseUp', ...at(points[points.length - 1]), button: 'left', clickCount: 1 });
     await sleep(300);
@@ -162,7 +165,7 @@ async function main() {
   const pressed = await arm('Freehand arrow');
   await draw([...curve, HOOK]);
   const arrow = await waitFor(async () => (await marks()).find((m) => m.kind === 'ink' && m.arrowHead));
-  check('Freehand arrow arms and saves an ink mark with arrowHead', pressed === 'true' && Boolean(arrow) && arrow.points.length > 10, `pressed=${pressed} ${arrow ? arrow.points.length + ' points' : 'no mark'}`);
+  check('Freehand arrow arms and saves an ink mark with arrowHead, every point of it', pressed === 'true' && arrow?.points.length === curve.length + 1, `pressed=${pressed} ${arrow ? arrow.points.length + ' points' : 'no mark'}`);
   const drawn = await solidHeads();
   check('On the page: the stroke ends in one solid head, four strokes long', drawn.length === 1 && fullSize(drawn[0]), JSON.stringify(drawn));
 

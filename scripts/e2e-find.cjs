@@ -16,6 +16,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { openSession } = require('./e2e-session.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,9 +94,7 @@ async function main() {
     `);
   const open = async () => {
     const s = { currentScreen: 'workspace', analysisDoc: { title: pdf.title, text: '', format: 'PDF', docId: pdf.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-    await win.loadURL(base);
-    await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(s))}); return true;`);
-    await win.loadURL(base);
+    await openSession(win, base, s);
     if (!(await waitFor('[data-page-number="1"][data-painted] .marginalia-text-layer span'))) throw new Error('page 1 never showed its text');
     await sleep(800);
   };
@@ -175,9 +174,7 @@ async function main() {
   const half = await api('/documents', 'POST', { title: 'Half', text: 'nothing', format: 'PDF', filename: 'half.pdf' });
   await fetch(`${base}/api/documents/${half.id}/original?filename=half.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: await halfScannedPdf() });
   const sh = { currentScreen: 'workspace', analysisDoc: { title: half.title, text: '', format: 'PDF', docId: half.id }, uploadedLibrary: [], documentNotes: {}, documentFormats: {} };
-  await win.loadURL(base);
-  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify(sh))}); return true;`);
-  await win.loadURL(base);
+  await openSession(win, base, sh);
   await waitFor('[data-page-number="1"][data-painted] .marginalia-text-layer span');
   await sleep(800);
   await find('lantern');
