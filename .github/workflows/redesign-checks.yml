@@ -13,9 +13,16 @@ permissions:
   contents: read
 
 jobs:
+  # Four jobs side by side, so the wait is that of the longest suite (views) and no more.
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    name: ${{ matrix.os }} ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [rest, views]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -31,20 +38,29 @@ jobs:
         run: npm run build
 
       - name: Check types and run the tests
+        if: matrix.part == 'rest'
         run: npm test
 
-      # Ubuntu 24.04 blocks the unprivileged user namespaces Electron's sandbox needs.
+      # `shell: bash` sets pipefail, so a failing suite fails the job through the tee.
+      # Linux needs a display server, and Ubuntu 24.04 blocks the unprivileged user namespaces
+      # Electron's sandbox needs.
       - name: Run the end-to-end checks
         shell: bash
+        env:
+          SUITES: ${{ matrix.part == 'views' && 'views' || '-views' }}
         run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a npm run test:e2e 2>&1 | tee e2e.log
+          XVFB=""
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            XVFB="xvfb-run -a"
+          fi
+          $XVFB node scripts/run-e2e.cjs $SUITES 2>&1 | tee e2e.log
 
       - name: Keep the end-to-end log and screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-output
+          name: e2e-output-${{ matrix.os }}-${{ matrix.part }}
           path: |
             e2e.log
             /tmp/marginalia-*/**/*.png

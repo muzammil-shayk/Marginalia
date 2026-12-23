@@ -10,7 +10,7 @@
 - Keep the original logo `src/assets/images/marginalia-logo.png`. Dark mode puts it on a neutral off-white plate.
 - Update prompt: `UpdatePrompt.tsx` renders; the logic lives in the pure reducer `updateFlow.ts` (tested). Mac alert style on Mac, Windows 11 style elsewhere. "Later" is saved to disk per version.
 - Icons: `build/icon.icns` (mac, Big Sur plate with depth), `build/icon-mac.png` (dev Dock only), `build/icon.ico` (Windows), `build/icon.png` (Linux).
-- Release: bump `package.json`, `package-lock.json` and `CURRENT_APP_VERSION` in `src/data/changelog.ts`. Add a changelog entry, commit on `main`, tag `vX.Y.Z` (annotated), and push main + tag to `origin` (muzammil-shayk) and `upstream` (shamawork95-cmyk). CI publishes each repo's release.
+- Release: bump `package.json`, `package-lock.json` and `CURRENT_APP_VERSION` in `src/data/changelog.ts`. Add a changelog entry, commit and push `redesign`. On that one commit: wait for green Redesign checks (Linux + Windows), and on the Mac run `scripts/mac-release.sh test`, `build`, `upload <notes.md>` (Mac files into a draft on both repos). Then push `main` and the annotated tag `vX.Y.Z` to `origin` (muzammil-shayk) and `upstream` (shamawork95-cmyk): CI builds Windows, completes the draft and makes it live.
 - Mac builds are unsigned (no paid Apple account), so Mac auto-update can't install. Windows auto-update works.
 - 2.3.0 (2026-10-29): bookshelf, whole-app restyle, platform update dialogs, safer config writes.
 - 2.3.1 (2026-10-29): theme-matched shelf, ~1.4 s open/close with scroll follow, sage nav pill, keyboard-only focus rings, word-boundary search snippets.
