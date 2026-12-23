@@ -9,6 +9,8 @@
  * 2. Undo takes the arrow back; redo returns it with its head.
  * 3. The exported PDF carries the head: a filled triangle at the stroke's end, pointing the way the
  *    stroke was heading (not along the little hook the last sample makes).
+ * 4. The straight arrow has the same head, and a quick one, let go before the page has caught up with
+ *    the pointer, is kept and ends where it was let go.
  * Exits 0 when every check passes, 1 otherwise, printing each result.
  */
 
@@ -133,6 +135,22 @@ async function main() {
     wc.sendInputEvent({ type: 'mouseUp', ...at(points[points.length - 1]), button: 'left', clickCount: 1 });
     await sleep(300);
   };
+  /**
+   * Every solid head on page 1, in px: its length, tip to the middle of its back edge (whatever its angle),
+   * and the width of the stroke it ends. Marks scale with the page, and the page with the window (GitHub's
+   * Windows screen is 1024 wide), so a head is measured against its own stroke.
+   */
+  const solidHeads = () =>
+    js(`
+      return [...document.querySelectorAll('[data-page-number="1"] g[data-arrow-head] polygon')].map((p) => {
+        const box = p.ownerSVGElement.getBoundingClientRect();
+        const [t, l, r] = p.getAttribute('points').split(' ').map((q) => q.split(',').map(Number)).map(([x, y]) => [(x / 100) * box.width, (y / 100) * box.height]);
+        const length = Math.hypot(t[0] - (l[0] + r[0]) / 2, t[1] - (l[1] + r[1]) / 2);
+        return { length: Number(length.toFixed(2)), stroke: parseFloat(getComputedStyle(p.previousElementSibling).strokeWidth), page: Math.round(box.width) };
+      });
+    `);
+  /** Four stroke widths long, as `arrowHeadPoints` and the export draw it. */
+  const fullSize = (h) => Math.abs(h.length / h.stroke - 4) < 0.1;
   const key = async (keyCode, modifiers) => {
     wc.focus();
     wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
@@ -145,15 +163,8 @@ async function main() {
   await draw([...curve, HOOK]);
   const arrow = await waitFor(async () => (await marks()).find((m) => m.kind === 'ink' && m.arrowHead));
   check('Freehand arrow arms and saves an ink mark with arrowHead', pressed === 'true' && Boolean(arrow) && arrow.points.length > 10, `pressed=${pressed} ${arrow ? arrow.points.length + ' points' : 'no mark'}`);
-  const drawn = arrow
-    ? await js(`
-        const heads = [...document.querySelectorAll('[data-page-number="1"] g[data-arrow-head] polygon')];
-        const r = heads[0]?.getBoundingClientRect();
-        return { heads: heads.length, size: r ? Math.round(Math.max(r.width, r.height)) : 0 };
-      `)
-    : {};
-  // A head several px across (4 stroke widths), not the few-px SVG marker the straight arrow gets.
-  check('On the page: the stroke ends in one solid head of a readable size', drawn.heads === 1 && drawn.size >= 8, JSON.stringify(drawn));
+  const drawn = await solidHeads();
+  check('On the page: the stroke ends in one solid head, four strokes long', drawn.length === 1 && fullSize(drawn[0]), JSON.stringify(drawn));
 
   await key('Escape');
   const penPressed = await arm('Pen');
@@ -213,21 +224,29 @@ async function main() {
 
   // 4. The straight arrow draws the same kind of head (a pixel-sized polygon, not an SVG marker).
   await key('Escape');
-  await arm('Arrow');
+  const arrowPressed = await arm('Arrow');
   await draw([{ x: 0.55, y: 0.25 }, { x: 0.7, y: 0.25 }, { x: 0.85, y: 0.25 }]);
   const straight = await waitFor(async () => (await marks()).find((m) => m.kind === 'arrow'));
-  const heads = straight
-    ? await js(`
-        // Each head's length, tip to the middle of its back edge, in px (independent of its angle).
-        return [...document.querySelectorAll('[data-page-number="1"] g[data-arrow-head] polygon')].map((p) => {
-          const box = p.ownerSVGElement.getBoundingClientRect();
-          const [t, l, r] = p.getAttribute('points').split(' ').map((q) => q.split(',').map(Number)).map(([x, y]) => [(x / 100) * box.width, (y / 100) * box.height]);
-          return Math.round(Math.hypot(t[0] - (l[0] + r[0]) / 2, t[1] - (l[1] + r[1]) / 2));
-        });
-      `)
-    : [];
+  const heads = await solidHeads();
   const markers = await js(`return document.querySelectorAll('[data-page-number="1"] marker').length;`);
-  check('The straight arrow has the same solid head as the freehand one, and no SVG marker', Boolean(straight) && heads.length === 2 && Math.abs(heads[0] - heads[1]) <= 1 && heads[0] >= 8 && markers === 0, JSON.stringify({ heads, markers }));
+  check('The straight arrow has the same solid head as the freehand one, and no SVG marker', Boolean(straight) && heads.length === 2 && heads.every(fullSize) && markers === 0, JSON.stringify({ pressed: arrowPressed, saved: Boolean(straight), heads, markers }));
+
+  // 5. A quick arrow on a busy computer: the last move and the release arrive together, before the page redraws.
+  const down = await js(`const r = document.querySelector('[data-page-number="1"]').getBoundingClientRect(); return { x: Math.round(r.left + 0.55 * r.width), y: Math.round(r.top + 0.4 * r.height) };`);
+  wc.sendInputEvent({ type: 'mouseMove', ...down });
+  wc.sendInputEvent({ type: 'mouseDown', ...down, button: 'left', clickCount: 1 });
+  await sleep(300);
+  await js(`
+    const page = document.querySelector('[data-page-number="1"]').getBoundingClientRect();
+    const at = { bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, clientX: page.left + 0.85 * page.width, clientY: page.top + 0.4 * page.height };
+    const layer = document.elementFromPoint(${down.x}, ${down.y});
+    layer.dispatchEvent(new PointerEvent('pointermove', { ...at, buttons: 1 }));
+    layer.dispatchEvent(new PointerEvent('pointerup', at));
+    return true;
+  `);
+  wc.sendInputEvent({ type: 'mouseUp', ...down, button: 'left', clickCount: 1 });
+  const flick = await waitFor(async () => (await marks()).filter((m) => m.kind === 'arrow')[1]);
+  check('A quick straight arrow is kept, and ends where it was let go', Boolean(flick) && Math.abs(flick.to.x - 0.85) < 0.01 && Math.abs(flick.to.y - 0.4) < 0.01, JSON.stringify(flick && { from: flick.from, to: flick.to }));
 
   win.destroy();
   server.stopServer?.();

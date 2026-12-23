@@ -391,7 +391,8 @@ async function main() {
   await openLong(longSession);
   await waitFor([TOOLBAR, '[data-page-number="24"][data-page-sized="true"]']);
   await sleep(2000);
-  const openingScale = (await api(`/documents/${long.id}/reading-state`)).readingState.scale;
+  // Nothing is saved for a book opened at the usual 125% and not touched (a narrow window), so the zoom is read off the page.
+  const openingScale = (await api(`/documents/${long.id}/reading-state`)).readingState?.scale ?? (await js(`return document.querySelector('[data-page-number="1"]').getBoundingClientRect().width / 420;`));
   for (const [label, scrollTo, first] of [['1 page', 9, 9], ['4 pages', 10, 9], ['6 pages', 11, 10]]) {
     await view(label);
     await sleep(2000);
