@@ -81,6 +81,13 @@ async function main() {
     if (!(await waitFor(ready))) throw new Error(`${screen} never showed ${ready}: ${await js(`return JSON.stringify({ layers: document.querySelectorAll('.marginalia-text-layer').length, spans: document.querySelectorAll('.marginalia-text-layer span').length, painted: document.querySelectorAll('[data-page-number][data-painted]').length, pages: document.querySelectorAll('[data-page-number]').length, innerWidth, innerHeight });`)}`);
   };
   const marksOf = async (id) => (await api(`/documents/${id}/annotations`)).annotations;
+  /** Polls the saved marks until `ok`, 10 s at most (autosave is slow on a slow machine); returns the last read either way. */
+  const marksWhen = async (id, ok) => {
+    for (const t0 = Date.now(); ; await sleep(100)) {
+      const m = await marksOf(id);
+      if (ok(m) || Date.now() - t0 > 10000) return m;
+    }
+  };
   /**
    * Selects from (startSel, offset) to the end of `word` in the text under endSel, as a mouse drag
    * ends. Polls up to 20 s for the word: pdf.js fills the text layer after the page paints, so the
@@ -134,26 +141,25 @@ async function main() {
   await open('workspace', pdf, 'PDF', '[data-page-number="1"][data-painted] .marginalia-text-layer span');
   await select('#desktop-sidebar-nav', '.marginalia-text-layer', 'antique land');
   await menuButton('Highlight');
-  await sleep(1500);
-  let marks = await marksOf(pdf.id);
+  let marks = await marksWhen(pdf.id, (m) => m.length >= 1);
   const q = marks[0]?.quote ?? '';
   check('PDF: a selection begun over the sidebar quotes only the page, under the active theme', marks.length === 1 && JSON.stringify(marks[0].themeIds) === '["love"]' && q.endsWith('antique land') && !/SEARCH|Marginalia|COLLECTIONS|THEME/.test(q), JSON.stringify(q));
 
   // 2. Same words: again under the same theme (refused), then with a second theme on (added to the mark).
   await select(null, '.marginalia-text-layer', 'trunkless legs');
   await menuButton('Highlight');
-  await sleep(1200);
-  const afterFirst = (await marksOf(pdf.id)).length;
+  const legsOf = (all) => all.filter((m) => (m.quote || '').endsWith('trunkless legs'));
+  const afterFirst = (await marksWhen(pdf.id, (m) => legsOf(m).length >= 1)).length;
   await select(null, '.marginalia-text-layer', 'trunkless legs');
   await menuButton('Highlight');
-  await sleep(1200);
-  check('PDF: the same words are not marked twice under the same theme', (await marksOf(pdf.id)).length === afterFirst);
+  await sleep(2500); // fixed: proves a second mark does NOT appear
+  marks = await marksOf(pdf.id);
+  check('PDF: the same words are not marked twice under the same theme', legsOf(marks).length === 1 && marks.length === afterFirst, JSON.stringify({ legs: legsOf(marks).length, before: afterFirst, after: marks.length }));
   await select(null, '.marginalia-text-layer', 'trunkless legs');
   await menuButton('Theme: Ruin');
   await menuButton('Highlight');
-  await sleep(1500);
-  marks = await marksOf(pdf.id);
-  const legs = marks.filter((m) => (m.quote || '').endsWith('trunkless legs'));
+  marks = await marksWhen(pdf.id, (all) => legsOf(all).some((m) => m.themeIds?.length === 2));
+  const legs = legsOf(marks);
   check('PDF: marking the same words with a second theme on files the one mark under both', legs.length === 1 && JSON.stringify(legs[0].themeIds) === '["love","ruin"]', JSON.stringify(legs.map((m) => m.themeIds)));
   // On disk the older single themeId is kept too (the main theme), for older versions of the app.
   const disk = JSON.parse(fs.readFileSync(path.join(store, 'documents', `${pdf.id}.json`), 'utf8')).annotations.find((m) => m.id === legs[0]?.id);
@@ -171,8 +177,7 @@ async function main() {
     await select(null, '.marginalia-text-layer', word);
     await sleep(400);
     for (const label of labels) await bar(label);
-    await sleep(1500);
-    const m = (await marksOf(pdf.id)).find((x) => x.quote === word);
+    const m = (await marksWhen(pdf.id, (all) => all.some((x) => x.quote === word))).find((x) => x.quote === word);
     return m && [m.color, ...m.themeIds].join(' ');
   };
   await open('workspace', pdf, 'PDF', '[data-page-number="1"][data-painted] .marginalia-text-layer span');
@@ -194,7 +199,7 @@ async function main() {
   await bar('Theme: Love');
   await bar('Highlight');
   await select(null, '.marginalia-text-layer', 'Nothing');
-  await sleep(1500);
+  await marksWhen(pdf.id, (all) => all.some((x) => x.quote === 'Nothing'));
   await bar('Theme: Ruin');
   await sleep(1500);
   const held = (await marksOf(pdf.id)).find((x) => x.quote === 'Nothing');
@@ -212,14 +217,12 @@ async function main() {
   await open('reader', txt, 'TXT', '#reader-para-text-0');
   await select(null, '#reader-para-text-0', 'Mighty');
   await menuButton('Highlight');
-  await sleep(1500);
-  const tm = await marksOf(txt.id);
+  const tm = await marksWhen(txt.id, (m) => m.length >= 1);
   check('Reader: a selection becomes a highlight with its words and theme', tm.length === 1 && tm[0].quote === 'Mighty' && JSON.stringify(tm[0].themeIds) === '["love"]' && tm[0].kind === 'highlight', JSON.stringify(tm[0] && { quote: tm[0].quote, themeIds: tm[0].themeIds }));
   await select(null, '#reader-para-text-0', 'Mighty');
   await menuButton('Theme: Ruin');
   await menuButton('Highlight');
-  await sleep(1500);
-  const tm2 = await marksOf(txt.id);
+  const tm2 = await marksWhen(txt.id, (m) => m[0]?.themeIds?.length === 2);
   const readerDots = await js(`return document.querySelectorAll('#reader-para-text-0 [aria-label="Also filed under Ruin"]').length;`);
   check('Reader: re-marking under a second theme adds it to the same mark, with a dot', tm2.length === 1 && JSON.stringify(tm2[0].themeIds) === '["love","ruin"]' && readerDots === 1, JSON.stringify({ themeIds: tm2.map((m) => m.themeIds), readerDots }));
 
