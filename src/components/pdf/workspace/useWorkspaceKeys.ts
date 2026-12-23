@@ -128,7 +128,7 @@ export function useWorkspaceKeys(deps: UseWorkspaceKeysDeps) {
             retagAnnotation(selectedId, theme.id, theme.color);
           } else {
             setActiveThemeId(theme.id);
-            if (tool !== 'erase' && tool !== 'select' && tool !== 'terminology') setToolColor(tool, theme.color);
+            if (tool !== 'erase' && tool !== 'select' && tool !== 'terminology' && tool !== 'mask') setToolColor(tool, theme.color);
           }
           return;
         }

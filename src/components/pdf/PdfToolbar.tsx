@@ -71,6 +71,8 @@ interface PdfToolbarProps {
   /** A colour per tool, so highlighting yellow and underlining red do not fight each other. */
   toolColors: Record<string, string>;
   onToolColorChange: (tool: string, color: string) => void;
+  /** A tool's colour for new marks only: repaints nothing (a theme picked in the bar). */
+  onToolColorPick: (tool: string, color: string) => void;
   /** Stroke weight per tool, as a fraction of page width. */
   toolWeights: Record<string, number>;
   onToolWeightChange: (tool: string, weight: number) => void;
@@ -209,7 +211,7 @@ const PageNav: React.FC<{ page: number; count: number; onStep: (step: 1 | -1) =>
 };
 
 export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
-  const { tool, onToolChange, hasSelection, settings, activeThemeIds, onThemeChange, themeStore, toolColors, onToolColorChange, toolWeights, onToolWeightChange, toolStrokeStyles, onToolStrokeStyleChange, openSubmenuFor, onSubmenuOpenChange, onSubmenuOpened } = props;
+  const { tool, onToolChange, hasSelection, settings, activeThemeIds, onThemeChange, themeStore, toolColors, onToolColorChange, onToolColorPick, toolWeights, onToolWeightChange, toolStrokeStyles, onToolStrokeStyleChange, openSubmenuFor, onSubmenuOpenChange, onSubmenuOpened } = props;
   const { onUndo, onRedo, canUndo, canRedo, scale, onScaleChange, onFitWidth, onFitPage, currentPage, pageCount, onStepPage, onGoToPage, viewMode, onViewModeChange, isDark = false } = props;
   const { ref, width } = useBarWidth();
   // Tools, paging, views and zoom take 1238 in one row. Below that views and zoom fold into "View" (1019);
@@ -311,7 +313,8 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
         isDark={isDark}
         onPick={(id, color) => {
           onThemeChange(id);
-          if (color && tool !== 'erase' && tool !== 'select') onToolColorChange(tool, color);
+          // A black-out has no theme.
+          if (color && tool !== 'erase' && tool !== 'select' && tool !== 'mask') onToolColorPick(tool, color);
         }}
       />
     </>

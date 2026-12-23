@@ -40,7 +40,7 @@ export interface WorkspaceToolbarProps {
   onToggleFocus: (() => void) | undefined;
   onFocusPaletteChange?: (spot: PaletteSpot) => void;
   zoomTouchedRef: React.RefObject<boolean>;
-  styles: Pick<PdfToolStyles, 'maskMode' | 'setMaskMode' | 'activeThemeIds' | 'setActiveThemeId' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize' | 'tool' | 'toolColors' | 'toolStrokeStyles' | 'toolWeights'>;
+  styles: Pick<PdfToolStyles, 'maskMode' | 'setMaskMode' | 'activeThemeIds' | 'setActiveThemeId' | 'setToolColor' | 'bracketSide' | 'noteStyle' | 'textAlign' | 'textBold' | 'textFont' | 'textItalic' | 'textSize' | 'tool' | 'toolColors' | 'toolStrokeStyles' | 'toolWeights'>;
   marking: Pick<TextMarking, 'handleBracketSideChange' | 'handleNoteStyleChange' | 'handleTextAlignChange' | 'handleTextBoldChange' | 'handleTextFontChange' | 'handleTextItalicChange' | 'handleTextSizeChange' | 'handleToolColorChange' | 'handleToolStrokeStyleChange' | 'handleToolTap' | 'handleToolWeightChange'>;
   marks: Pick<WorkspaceMarks, 'annotations' | 'canUndo' | 'canRedo' | 'undo' | 'redo'>;
   selection: Pick<WorkspaceSelection, 'openSubmenuFor' | 'setOpenSubmenuFor' | 'submenuClosedAt' | 'pendingSelection' | 'selectedId' | 'setSelectedId'>;
@@ -57,7 +57,7 @@ const PALETTE_TOOLS: PdfTool[][] = [['select', 'highlight', 'underline'], ['ink'
 const TOOL_BY_ID = new Map(TOOL_GROUPS.flat().map((t) => [t.id, t]));
 
 export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, documentTitle, onNavigate, themeStore, settings, isDark, focusMode, onToggleFocus, onFocusPaletteChange, zoomTouchedRef, styles, marking, marks, selection, view, status, nav, extras, pageEdits, collapse }) => {
-  const { maskMode, setMaskMode, activeThemeIds, setActiveThemeId, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize, tool, toolColors, toolStrokeStyles, toolWeights } = styles;
+  const { maskMode, setMaskMode, activeThemeIds, setActiveThemeId, setToolColor, bracketSide, noteStyle, textAlign, textBold, textFont, textItalic, textSize, tool, toolColors, toolStrokeStyles, toolWeights } = styles;
   const { handleBracketSideChange, handleNoteStyleChange, handleTextAlignChange, handleTextBoldChange, handleTextFontChange, handleTextItalicChange, handleTextSizeChange, handleToolColorChange, handleToolStrokeStyleChange, handleToolTap, handleToolWeightChange } = marking;
   const { annotations, canUndo, canRedo, undo, redo } = marks;
   const { openSubmenuFor, setOpenSubmenuFor, submenuClosedAt, pendingSelection, selectedId, setSelectedId } = selection;
@@ -137,6 +137,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({ docId, docum
         onThemeChange={setActiveThemeId}
         toolColors={toolColors}
         onToolColorChange={handleToolColorChange}
+        onToolColorPick={setToolColor}
         toolWeights={toolWeights}
         onToolWeightChange={handleToolWeightChange}
         toolStrokeStyles={toolStrokeStyles}

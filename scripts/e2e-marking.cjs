@@ -33,6 +33,7 @@ async function samplePdf() {
   const page = doc.addPage([420, 595]);
   page.drawText('I met a traveller from an antique land', { x: 40, y: 520, size: 14, font });
   page.drawText('Who said: Two vast and trunkless legs of stone', { x: 40, y: 496, size: 14, font });
+  page.drawText('Nothing beside remains', { x: 40, y: 472, size: 14, font });
   return Buffer.from(await doc.save());
 }
 
@@ -179,6 +180,24 @@ async function main() {
   const own = await barMark('Two', 'Theme: Untagged', 'Highlight');
   const got = JSON.stringify({ ruin, love, both, own });
   check('PDF: a theme picked in the bar with Select in hand colours the mark; two themes take the first; a colour set by hand stays', got === JSON.stringify({ ruin: '#3f6fb5 ruin', love: '#b5527a love', both: '#b5527a love ruin', own: '#dc2626' }), got);
+
+  // A theme picked in the bar never repaints the mark just made, and Black it out takes no theme colour.
+  await bar('Theme: Love');
+  await bar('Highlight');
+  await select(null, '.marginalia-text-layer', 'Nothing');
+  await sleep(1500);
+  await bar('Theme: Ruin');
+  await sleep(1500);
+  const held = (await marksOf(pdf.id)).find((x) => x.quote === 'Nothing');
+  const heldGot = JSON.stringify(held && [held.color, ...held.themeIds]);
+  check('PDF: a theme picked in the bar leaves the selected mark its colour and theme', heldGot === '["#b5527a","love"]', heldGot);
+  await bar('Black it out');
+  const swatch = () => js(`return document.querySelector('.r-tools .tool-swatch:not(.untagged)').style.getPropertyValue('--c');`);
+  await bar('Theme: Love');
+  const clicked = await swatch();
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true })); await new Promise((r) => setTimeout(r, 300)); return true;`);
+  const keyed = await swatch();
+  check('PDF: picking a theme (bar or number key) leaves Black it out its colour', clicked === '#000000' && keyed === '#000000', JSON.stringify({ clicked, keyed }));
 
   // 3. Text reader.
   await open('reader', txt, 'TXT', '#reader-para-text-0');
