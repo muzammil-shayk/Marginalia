@@ -70,7 +70,13 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const bookOn = viewMode === 'spread' && areaWidth >= MIN_BOOK_WIDTH;
   const bookOnRef = useRef(bookOn);
   bookOnRef.current = bookOn;
-  const bookRef = useRef<HTMLDivElement>(null);
+  const bookRef = useRef<HTMLDivElement | null>(null);
+  /** The same element as state: collapsing to marks removes the book, and reopening makes a new one. */
+  const [bookEl, setBookEl] = useState<HTMLDivElement | null>(null);
+  const holdBook = useCallback((el: HTMLDivElement | null) => {
+    bookRef.current = el;
+    setBookEl(el);
+  }, []);
   const turnRef = useRef<{ finish: () => void } | null>(null);
   useEffect(() => () => turnRef.current?.finish(), []);
   const pageRef = useRef(currentPage);
@@ -223,21 +229,22 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const [prep] = useState(() => new TurnPrep());
   useEffect(() => () => prep.dispose(), [prep]);
   useEffect(() => {
-    const book = bookRef.current;
-    if (!bookOn || !book) return;
+    // Turns built on another book element are no use here.
+    prep.invalidate();
+    if (!bookEl) return;
     // A page painting, a mark drawn or edited: the copies are out of date.
     const observer = new MutationObserver((records) => {
       if (records.some(isLiveMutation)) prep.invalidate();
     });
-    observer.observe(book, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-painted', 'class', 'style', 'width', 'height'] });
+    observer.observe(bookEl, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-painted', 'class', 'style', 'width', 'height'] });
     return () => observer.disconnect();
-  }, [prep, bookOn, pdf]);
+  }, [prep, bookEl, pdf]);
   const buildRef = useRef({ turnKey, turnOptions });
   useEffect(() => {
     buildRef.current = { turnKey, turnOptions };
   });
   useEffect(() => {
-    if (!bookOn || reduceMotion) return;
+    if (!bookEl || reduceMotion) return;
     const at = Math.floor((currentPage - 1) / 2);
     const pairs = Math.ceil(pageCount / 2);
     const target = (dir: TurnDirection) => (at + dir >= 0 && at + dir < pairs ? at + dir : null);
@@ -251,7 +258,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
         return to === null ? null : buildRef.current.turnOptions(at, to, dir);
       }
     });
-  }, [prep, bookOn, reduceMotion, currentPage, pageCount, scale]);
+  }, [prep, bookEl, reduceMotion, currentPage, pageCount, scale]);
   const bookTurnRef = useRef<((page: number, animate: boolean, now?: boolean) => void) | null>(null);
   bookTurnRef.current = bookOn ? turnToPage : null;
   /** The book's turn, while the book is what is on screen: collapsed to marks, a page is scrolled to. */
@@ -730,7 +737,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     [handleViewModeChange]
   );
 
-  return { bookOn, bookRef, turnOf, fitPage, openPage, fitWidth, goToPage, holdAt, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
+  return { bookOn, bookEl, holdBook, turnOf, fitPage, openPage, fitWidth, goToPage, holdAt, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
 }
 
 export type PdfNavigation = ReturnType<typeof usePdfNavigation>;

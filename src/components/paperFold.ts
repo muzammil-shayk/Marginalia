@@ -83,6 +83,17 @@ const div = (className: string, css = '') => {
   return el;
 };
 
+/** Runs one step of a fold. Should it fail, the fold is done at once: the real view is already underneath. */
+export function attemptFold<T>(fold: PaperFold | null, step: () => T): T | null {
+  try {
+    return step();
+  } catch (err) {
+    console.error('Paper fold failed', err);
+    fold?.finish();
+    return null;
+  }
+}
+
 /** A second copy of a copy, its canvases included. */
 function twin(el: HTMLElement): HTMLElement {
   const copy = el.cloneNode(true) as HTMLElement;

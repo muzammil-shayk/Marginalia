@@ -11,6 +11,8 @@
  *    the page without a black-out keeps its text.
 
  * 5. Class pack over a black-out: the word is nowhere in the pack's JSON or PDF, and the pack opens.
+ * 6. Collapsed to marks and opened again in the 2-page view: the next turn is in the book on screen,
+ *    and its leaf carries a word blacked out since.
  * Exits 0 when every check passes, 1 otherwise, printing each result.
  */
 
@@ -105,7 +107,7 @@ async function main() {
   await ready();
 
   // 1. Words mode.
-  await js(`
+  const armWords = () => js(`
     const tool = () => document.querySelector('button[data-mark-tool][aria-label^="Black it out"]');
     if (!tool()) { document.querySelector('button[aria-label="More tools"]').click(); await new Promise((r) => setTimeout(r, 300)); }
     tool().click();
@@ -117,9 +119,8 @@ async function main() {
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     return true;
   `);
-  await sleep(400);
-  await js(`
-    const layer = document.querySelector('[data-page-number="1"] .marginalia-text-layer');
+  const selectWord = (page) => js(`
+    const layer = document.querySelector('[data-page-number="${page}"] .marginalia-text-layer');
     const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
     let node; for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.data.includes('${SECRET}')) { node = n; break; }
     const r = document.createRange();
@@ -129,6 +130,9 @@ async function main() {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     return true;
   `);
+  await armWords();
+  await sleep(400);
+  await selectWord(1);
   await sleep(1500);
   const marks = (await api(`/documents/${pdf.id}/annotations`)).annotations;
   const bars = marks.filter((m) => m.blackout && m.kind === 'rect' && m.filled);
@@ -197,6 +201,53 @@ async function main() {
   const opened = await (await fetch(`${base}/api/class-packs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: packText || '{}' })).json();
   const studentDoc = opened.meta ? await api(`/documents/${opened.meta.id}`) : null;
   check('Class pack opens via POST /api/class-packs, with no blacked-out word stored', Boolean(studentDoc) && !JSON.stringify(studentDoc).includes(SECRET), opened.meta ? '' : JSON.stringify(opened).slice(0, 120));
+
+  // 6. The book after a collapse is a new one: its turns are built on it and follow its marks.
+  const book = await api('/documents', 'POST', { title: 'Turns', text: 'My name', format: 'PDF', filename: 'turns.pdf' });
+  const turns = await PDFDocument.load(await samplePdf());
+  for (const i of [0, 0, 0, 0]) turns.addPage((await turns.copyPages(turns, [i]))[0]);
+  turns.removePage(1);
+  await fetch(`${base}/api/documents/${book.id}/original?filename=turns.pdf`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.from(await turns.save()) });
+  await fetch(`${base}/api/documents/${book.id}/annotations`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ annotations: [{ ...over, page: 1, rects: [{ x: 0.1, y: 0.5, w: 0.5, h: 0.03 }], quote: 'a mark' }] }) });
+  await api(`/documents/${book.id}/reading-state`, 'PUT', { readingState: { scale: 1, page: 1, viewMode: 'spread' } });
+  await js(`sessionStorage.setItem('marginalia_session', ${JSON.stringify(JSON.stringify({ ...session, analysisDoc: { ...session.analysisDoc, title: book.title, docId: book.id } }))}); return true;`);
+  await win.loadURL(base);
+  await ready();
+  const key = (k) => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true })); return true;`);
+  /** The open book, drawn, its next turn built and no fold left over it; or what is missing. */
+  const bookReady = () => js(`
+    const at = () => ({ book: Boolean(document.querySelector('.spread-book')), painted: document.querySelectorAll('.spread-book [data-page-number][data-painted]').length, fold: Boolean(document.querySelector('.pleat-stage')), tabs: document.querySelectorAll('.book-edges .edge-tab').length });
+    for (const t0 = performance.now(); performance.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 100))) if (at().book && at().painted >= 4 && !at().fold) break;
+    await new Promise((r) => setTimeout(r, 1500));
+    return at();
+  `);
+  /** One turn: how soon its leaf shows in the open book, and the solid bars on page 2 and on the leaf's copies. */
+  const turnNow = () => js(`
+    const bars = (el) => el ? el.querySelectorAll('svg rect[fill^="#"]').length : -1;
+    const live = bars(document.querySelector('.spread-book [data-page-number="2"]'));
+    const t0 = performance.now();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    let leaf = null;
+    while (!(leaf = document.querySelector('.spread-book .page-turn')) && performance.now() - t0 < 400) await new Promise((r) => setTimeout(r, 5));
+    return { live, leaf: bars(leaf), ms: Math.round(performance.now() - t0) };
+  `);
+  await bookReady();
+  await key('c');
+  const strips = await js(`for (let i = 0; i < 50 && !document.querySelector('[data-collapse-page="1"] [data-painted]'); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); return Boolean(document.querySelector('[data-collapse-page="1"]'));`);
+  await key('c');
+  const reopened = await bookReady();
+  const plain = await turnNow();
+  check('2-page view: after collapsing and reopening, the next page turns a leaf in the open book', strips && reopened.painted >= 4 && plain.leaf >= 0, JSON.stringify({ strips, reopened, plain }));
+  await sleep(1500);
+  // Back, so the next turn is built on this book before the word is blacked out.
+  await key('ArrowLeft');
+  await bookReady();
+  await armWords();
+  await sleep(400);
+  await selectWord(2);
+  await sleep(1500);
+  const hidden = await turnNow();
+  check('2-page view: the leaf carries a word blacked out after a collapse and reopen', hidden.live > 0 && hidden.leaf > 0, JSON.stringify({ plain, hidden }));
 
   win.destroy();
   fs.rmSync(store, { recursive: true, force: true });

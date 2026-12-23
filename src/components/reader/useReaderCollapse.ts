@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { collapseSegments, foldKey, markMatches, shownCount, type CollapseFilter, type CollapseSegment } from '../../utils/collapse';
 import { isTypingTarget } from '../pdf/workspaceKeys';
 import type { TextMark } from '../../utils/textMarks';
-import { startFold, type PaperFold } from '../paperFold';
+import { attemptFold, startFold, type PaperFold } from '../paperFold';
 import { textView } from './textFold';
 
 export const COLLAPSE_HOTKEY = 'C';
@@ -105,14 +105,15 @@ export function useReaderCollapse(deps: {
     const win = { left, right, top: topInset(), bottom: window.innerHeight };
     folds.current = kind === 'fold';
     cameFrom.current = { y: window.scrollY, opened };
-    fold.current = startFold({ host: column, win, view: deps.spread() ?? textView(main, segments, win) });
+    fold.current = attemptFold(null, () => startFold({ host: column, win, view: deps.spread() ?? textView(main, segments, win) }));
   };
   /** The change is on the page, scrolled to its place: folds to it. */
   const foldTo = () => {
     const main = textRef.current;
-    if (!fold.current?.waiting || !main) return;
+    const paper = fold.current;
+    if (!paper?.waiting || !main) return;
     const win = { top: topInset(), bottom: window.innerHeight };
-    fold.current.play(folds.current && !main.querySelector('.spread-book') ? textView(main, segments, win) : null);
+    attemptFold(paper, () => paper.play(folds.current && !main.querySelector('.spread-book') ? textView(main, segments, win) : null));
   };
 
   // Keeping the reader's place: the paragraph at the top before the change stays where it was
@@ -149,11 +150,12 @@ export function useReaderCollapse(deps: {
   }, [segments, paragraphCount]);
 
   const toggle = () => {
-    if (fold.current?.folding) {
+    const paper = fold.current;
+    if (paper?.folding) {
       // Again before it is done: the paper turns round, back to the very place it left.
       turningTo.current = cameFrom.current;
       cameFrom.current = { y: window.scrollY, opened };
-      fold.current.reverse();
+      attemptFold(paper, paper.reverse);
       setOpened(turningTo.current.opened);
     } else {
       startFrom('fold');

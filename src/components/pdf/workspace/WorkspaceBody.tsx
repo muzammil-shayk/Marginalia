@@ -42,7 +42,7 @@ export interface WorkspaceBodyProps {
   selection: Pick<WorkspaceSelection, 'hoveredId' | 'setHoveredId' | 'selectedId' | 'setSelectedId'>;
   view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'pdf' | 'scale' | 'scrollRef' | 'viewMode'>;
   status: Pick<WorkspaceStatus, 'isPanelOpen' | 'loadError'>;
-  nav: Pick<PdfNavigation, 'openPage' | 'bookOn' | 'bookRef' | 'goToPage'>;
+  nav: Pick<PdfNavigation, 'openPage' | 'bookOn' | 'bookEl' | 'holdBook' | 'goToPage'>;
   extras: Pick<WorkspaceExtras, 'openMark' | 'scrollToAnnotation'>;
   pageEdits: Pick<PageEdits, 'handleDeletePage'>;
   collapse: PdfCollapse;
@@ -57,7 +57,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
   const { hoveredId, setHoveredId, selectedId, setSelectedId } = selection;
   const { currentPage, pageCount, pdf, scale, scrollRef, viewMode } = view;
   const { isPanelOpen, loadError } = status;
-  const { openPage, bookOn, bookRef, goToPage } = nav;
+  const { openPage, bookOn, bookEl, holdBook, goToPage } = nav;
   const { openMark, scrollToAnnotation } = extras;
   const { handleDeletePage } = pageEdits;
   const look = useMemo<TabLook>(() => ({ themes: settings.activeThemes, terminologyColor: settings.terminologyColor, unit: 'Page' }), [settings.activeThemes, settings.terminologyColor]);
@@ -151,8 +151,8 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                   <div className="book-edges relative isolate">
-                  <BookTabs annotations={annotations} first={first} pageCount={pageCount} bookRef={bookRef} scale={scale} {...tabs} />
-                  <div ref={bookRef} className="spread-book relative flex items-start" style={{ marginInline: 0 }}>
+                  <BookTabs annotations={annotations} first={first} pageCount={pageCount} book={bookEl} scale={scale} {...tabs} />
+                  <div ref={holdBook} className="spread-book relative flex items-start" style={{ marginInline: 0 }}>
                     {[...near.filter((n) => n < first), ...pair, ...near.filter((n) => n > first)].map((n) => renderPage(n, undefined, !pair.includes(n)))}
                     {pair.length === 2 && <div className="spread-gutter" aria-hidden />}
                   </div>

@@ -26,23 +26,23 @@ export const PageTabs: React.FC<TabsShared & { page: number; H: number; view: 'p
 };
 
 /** The open book's tabs (`BookEdges`), kept to the pages' own boxes. */
-export const BookTabs: React.FC<TabsShared & { first: number; pageCount: number; bookRef: React.RefObject<HTMLElement | null>; scale: number }> = ({
+export const BookTabs: React.FC<TabsShared & { first: number; pageCount: number; book: HTMLElement | null; scale: number }> = ({
   annotations,
   first,
   pageCount,
-  bookRef,
+  book,
   scale,
   ...rest
 }) => {
   const [boxes, setBoxes] = useState<{ top: number; height: number }[]>([]);
   useLayoutEffect(() => {
-    const pages = [first, first + 1].map((n) => bookRef.current?.querySelector<HTMLElement>(`[data-page-number="${n}"]`)).filter((el) => el != null);
+    const pages = [first, first + 1].map((n) => book?.querySelector<HTMLElement>(`[data-page-number="${n}"]`)).filter((el) => el != null);
     const measure = () => setBoxes(pages.map((el) => ({ top: el.offsetTop, height: el.offsetHeight })));
     measure();
     const observer = new ResizeObserver(measure);
     pages.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [bookRef, first, pageCount, scale]);
+  }, [book, first, pageCount, scale]);
   const marks = useMemo(() => tabMarks(annotations), [annotations]);
   return <BookEdges marks={marks} at={placeOf} first={first} boxes={boxes} {...rest} />;
 };

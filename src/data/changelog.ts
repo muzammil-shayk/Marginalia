@@ -54,7 +54,7 @@ export const CHANGELOG_RELEASES: ReleaseNote[] = [
         category: 'feature',
         title: 'Paper tabs and a new toolbar',
         description:
-          'Every mark now shows as a paper tab at the page edge, in its theme colour, and the reader has a new toolbar. On PDFs you can hide the notes in the margin, and set a text box in bold, italic or another font.'
+          'Every mark now shows as a paper tab at the page edge, in its theme colour, and the reader has a new toolbar. On PDFs you can hide the notes in the margin.'
       },
       {
         category: 'improvement',

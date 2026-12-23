@@ -19,7 +19,7 @@ import { isTypingTarget } from '../workspaceKeys';
 import { COLLAPSE_HOTKEY, useCollapseState, type ReaderCollapseFilter } from '../../reader/useReaderCollapse';
 import { CollapseBar, CollapseFold } from '../../reader/CollapseParts';
 import type { PdfNavigation } from './usePdfNavigation';
-import { startFold, type PaperFold } from '../../paperFold';
+import { attemptFold, startFold, type PaperFold } from '../../paperFold';
 import { pagesView, stripsView, type FoldCuts } from './pdfFold';
 
 export function usePdfCollapse(deps: {
@@ -29,10 +29,10 @@ export function usePdfCollapse(deps: {
   scrollRef: React.RefObject<HTMLDivElement | null>;
   /** One page in view: the pages lie down one column, as the strips do. */
   single: boolean;
-  nav: Pick<PdfNavigation, 'holdAt' | 'holdStill' | 'isHome' | 'landOn' | 'landOnStrip' | 'reduceMotion'>;
+  nav: Pick<PdfNavigation, 'holdAt' | 'holdStill' | 'isHome' | 'landOn' | 'landOnStrip' | 'place' | 'reduceMotion'>;
 }) {
   const { annotations, pageCount, currentPage, scrollRef, single } = deps;
-  const { holdAt, holdStill, isHome, landOn, landOnStrip, reduceMotion } = deps.nav;
+  const { holdAt, holdStill, isHome, landOn, landOnStrip, place, reduceMotion } = deps.nav;
   const state = useCollapseState();
   const { on, setOn, filter, context, opened, setOpened } = state;
 
@@ -73,26 +73,34 @@ export function usePdfCollapse(deps: {
   const fold = useRef<PaperFold | null>(null);
   /** What it folds along, and whether to: a new filter or context fades. */
   const cuts = useRef<FoldCuts | null>(null);
-  /** Where the fold in play came from, and, turning back, where it goes. */
-  const leftAt = useRef({ page: currentPage, top: 0, opened });
+  /** Where the fold in play came from, and, turning back, where it goes until it has landed there. `top` null: the page's own top. */
+  const leftAt = useRef<{ page: number; top: number | null; opened: ReadonlySet<string> }>({ page: currentPage, top: 0, opened });
   const turningTo = useRef<typeof leftAt.current | null>(null);
   useEffect(() => () => fold.current?.finish(), []);
+  /** Where the reader is, or, while that is still being landed on, where they are going: the scroll of the moment is no place. */
+  const placeNow = () => {
+    const { pending } = place.current;
+    if (pending) return { page: pending.page, top: null, ...turningTo.current, opened };
+    return { page: currentPage, top: scrollRef.current?.scrollTop ?? 0, opened };
+  };
   /** Lays the pages as they are now over the change about to be made. Without `along`, they will fade. */
   const startFrom = (along: FoldCuts | null) => {
     fold.current?.finish();
     const root = scrollRef.current;
     if (reduceMotion || !root?.parentElement || !pageCount) return;
     cuts.current = along;
-    leftAt.current = { page: currentPage, top: root.scrollTop, opened };
+    leftAt.current = placeNow();
     const { left, top } = root.getBoundingClientRect();
     const win = { left, top, right: left + root.clientWidth, bottom: top + root.clientHeight };
-    fold.current = startFold({ host: root.parentElement, win, view: plan ? stripsView(root, plan) : pagesView(root, along!, single) });
+    const host = root.parentElement;
+    fold.current = attemptFold(null, () => startFold({ host, win, view: plan ? stripsView(root, plan) : pagesView(root, along!, single) }));
   };
   /** The change is on the page, scrolled to its place: folds to it. */
   const settle = () => {
     const root = scrollRef.current;
-    if (!root || !fold.current?.waiting) return;
-    fold.current.play(!cuts.current ? null : plan ? stripsView(root, plan) : pagesView(root, cuts.current, single));
+    const paper = fold.current;
+    if (!root || !paper?.waiting) return;
+    attemptFold(paper, () => paper.play(!cuts.current ? null : plan ? stripsView(root, plan) : pagesView(root, cuts.current, single)));
   };
   const settleRef = useRef(settle);
   settleRef.current = settle;
@@ -101,25 +109,28 @@ export function usePdfCollapse(deps: {
   const enterAt = useRef<number | null>(null);
   const cameFrom = useRef(currentPage);
   const toggle = () => {
-    if (fold.current?.folding) {
+    const paper = fold.current;
+    if (paper?.folding) {
       // Again before it is done: the paper turns round, back to the very place it left.
       const back = leftAt.current;
-      leftAt.current = { page: currentPage, top: scrollRef.current?.scrollTop ?? 0, opened };
-      fold.current.reverse();
+      leftAt.current = placeNow();
+      turningTo.current = back;
+      attemptFold(paper, paper.reverse);
       setOpened(back.opened);
       setOn(!on);
       if (on)
         landOn(back.page, 0, true, () => {
-          holdAt(back.page, back.top);
+          turningTo.current = null;
+          if (back.top !== null) holdAt(back.page, back.top);
           fold.current?.landed();
         });
       else {
         holdStill();
         enterAt.current = back.page;
-        turningTo.current = back;
       }
       return;
     }
+    turningTo.current = null;
     startFrom(plan ?? planOf(new Set()));
     if (on) {
       // Out: the whole document again, at the page moved to, or where the reader came from.
@@ -142,8 +153,8 @@ export function usePdfCollapse(deps: {
     if (target == null || !root) return;
     enterAt.current = null;
     const back = turningTo.current;
-    if (back) {
-      turningTo.current = null;
+    turningTo.current = null;
+    if (back && back.top !== null) {
       root.scrollTop = back.top;
       landOnStrip(back.page);
       fold.current?.landed();
@@ -154,6 +165,7 @@ export function usePdfCollapse(deps: {
     if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 12;
     else root.scrollTop = 0;
     landOnStrip(el ? Number(el.dataset.collapsePage) : target);
+    fold.current?.landed();
   }, [scrollRef, landOnStrip]);
 
   /** `atOnce`: Find is going on to a match, so nothing folds. */
