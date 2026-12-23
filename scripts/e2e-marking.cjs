@@ -7,6 +7,7 @@
  * 1. PDF: a selection that starts over the sidebar saves only the page's own words as its quote.
  * 2. PDF: the same words are not marked twice under the same theme; turning on a second theme in
  *    the selection menu and marking them again files the same mark under both, shown with a dot.
+ *    A theme picked in the bar with Select in hand colours the next mark; one colour set by hand stays.
  * 3. Text reader: a selection becomes a highlight with its words and the active theme, and
  *    re-marking it under a second theme adds that theme to it.
  * Exits 0 when every check passes, 1 otherwise, printing each result.
@@ -149,6 +150,35 @@ async function main() {
   check('PDF: on disk the mark also keeps its main theme as themeId, for older versions', disk?.themeId === 'love' && JSON.stringify(disk?.themeIds) === '["love","ruin"]', JSON.stringify(disk && { themeId: disk.themeId, themeIds: disk.themeIds }));
   const dots = await js(`return document.querySelectorAll('[aria-label="Also filed under Ruin"]').length;`);
   check('PDF: a mark under two themes shows a dot for its second theme', dots === 1, String(dots));
+
+  // The bar's theme buttons with Select in hand: the mark is filed under the theme and wears its colour.
+  const bar = (label) => js(`
+    const b = document.querySelector('.r-tools button[aria-label^=${JSON.stringify(label)}]');
+    if (!b) throw new Error('no bar button ' + ${JSON.stringify(label)});
+    b.click(); await new Promise((r) => setTimeout(r, 300)); return true;
+  `);
+  const barMark = async (word, ...labels) => {
+    await select(null, '.marginalia-text-layer', word);
+    await sleep(400);
+    for (const label of labels) await bar(label);
+    await sleep(1500);
+    const m = (await marksOf(pdf.id)).find((x) => x.quote === word);
+    return m && [m.color, ...m.themeIds].join(' ');
+  };
+  await open('workspace', pdf, 'PDF', '[data-page-number="1"][data-painted] .marginalia-text-layer span');
+  const ruin = await barMark('stone', 'Theme: Ruin', 'Highlight');
+  const love = await barMark('Who said', 'Theme: Ruin', 'Theme: Love', 'Underline');
+  await select(null, '.marginalia-text-layer', 'vast');
+  await menuButton('Theme: Ruin');
+  const both = await barMark('vast', 'Highlight');
+  // A colour of the reader's own under Style, with no theme picked after it, is kept.
+  await bar('Highlight');
+  await js(`document.querySelector('[data-bar-panel] button[aria-label$="#dc2626"]').click(); return true;`);
+  await js(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return true;`);
+  await bar('Select');
+  const own = await barMark('Two', 'Theme: Untagged', 'Highlight');
+  const got = JSON.stringify({ ruin, love, both, own });
+  check('PDF: a theme picked in the bar with Select in hand colours the mark; two themes take the first; a colour set by hand stays', got === JSON.stringify({ ruin: '#3f6fb5 ruin', love: '#b5527a love', both: '#b5527a love ruin', own: '#dc2626' }), got);
 
   // 3. Text reader.
   await open('reader', txt, 'TXT', '#reader-para-text-0');

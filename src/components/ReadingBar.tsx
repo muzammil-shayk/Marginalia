@@ -5,7 +5,7 @@
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, CollapseIcon, Loader2, Maximize2, Minimize2, MoreHorizontal, Redo2, Search, Undo2 } from './icons';
+import { ArrowLeft, Check, ChevronDown, CollapseIcon, Loader2, Maximize2, Minimize2, MoreHorizontal, Plus, Redo2, Search, Undo2 } from './icons';
 import { HoverTooltip } from './HoverTooltip';
 import { FOCUS_HOTKEY } from './FocusMode';
 import { FIND_SHORTCUT, type DocumentFind } from './FindBar';
@@ -28,20 +28,20 @@ const LIGHTS = IS_APPLE && /electron/i.test(navigator.userAgent);
 /** A press must not clear the text the reader has selected: they may be about to mark it. */
 const keepSelection = (e: React.MouseEvent) => e.preventDefault();
 
-/** Below these widths of the tool row the view controls fold into one button, then labels go. */
+/** The tool bar's inner width, for what has to fold or move to a second row. */
 export function useBarWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(Infinity);
   useLayoutEffect(() => {
-    const row = ref.current!;
-    const measure = () => setWidth(row.clientWidth);
+    const bar = ref.current!;
+    // 24: the bar's own side padding.
+    const measure = () => setWidth(bar.clientWidth - 24);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(row);
+    observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-  // 24: the row's own side padding.
-  return { ref, folded: width <= 1134, tight: width <= 954 };
+  return { ref, width };
 }
 
 /** An icon button with its name on hover. `aria-pressed` and the rest pass through. */
@@ -206,8 +206,11 @@ export const BarPanel: React.FC<{
   );
 };
 
-/** The theme new marks go under: the bar's flag and name, and the list behind it. */
-export const ThemeButton: React.FC<{
+/** What `ThemePicker` takes in a row: a button per theme, Untagged and New theme, and room for a name. */
+export const themePickerWidth = (themes: number) => (themes + 2) * 34 + 130;
+
+/** The themes new marks go under: a flag for each, Untagged, New theme, and the chosen ones by name. */
+export const ThemePicker: React.FC<{
   themes: UserSettings['activeThemes'];
   activeIds: string[];
   onPick: (id: string | null, color?: string) => void;
@@ -215,77 +218,38 @@ export const ThemeButton: React.FC<{
   isDark: boolean;
 }> = ({ themes, activeIds, onPick, store, isDark }) => {
   const [making, setMaking] = useState<{ range: Range | null } | null>(null);
-  const at = themes.findIndex((t) => t.id === activeIds[0]);
   const names = activeIds.map((id) => themes.find((t) => t.id === id)?.name).filter(Boolean);
   const now = names.join(' + ') || 'Untagged';
-  const none = <span aria-hidden="true" className="tool-swatch" style={{ '--c': 'var(--muted)' } as React.CSSProperties} />;
+  const pick = (name: string, on: boolean, key: string | undefined, onClick: () => void, mark: React.ReactNode, id: string) => (
+    <HoverTooltip key={id} label={`${withShortcut(name, key)}${on ? ': new marks go here' : ''}`}>
+      <button type="button" className="icon-btn theme-pick" aria-label={`Theme: ${withShortcut(name, key)}`} aria-keyshortcuts={key} aria-pressed={on} onMouseDown={keepSelection} onClick={onClick}>
+        {mark}
+      </button>
+    </HoverTooltip>
+  );
   return (
     <>
-      <BarMenu
-        label={`Theme for new marks: ${now}`}
-        tip="New marks go under this theme"
-        className="btn plain tool-theme"
-        button={
-          <>
-            {at < 0 ? none : <ThemeFlag color={themes[at].color} cut={at} />}
-            <span>{now}</span>
-          </>
-        }
-      >
-        {(close) => (
-          <>
-            <div className="pop-head">New marks go under</div>
-            {themes.map((theme, i) => (
-              <button
-                key={theme.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={activeIds.includes(theme.id)}
-                aria-keyshortcuts={themeShortcut(i)}
-                className="pop-row"
-                onClick={() => {
-                  close();
-                  onPick(theme.id, theme.color);
-                }}
-              >
-                <ThemeFlag color={theme.color} cut={i} />
-                <span>{theme.name}</span>
-                {themeShortcut(i) && <small>{themeShortcut(i)}</small>}
-              </button>
-            ))}
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={!names.length}
-              className="pop-row"
-              onClick={() => {
-                close();
-                onPick(null);
-              }}
-            >
-              {none}
-              <span>Untagged</span>
-            </button>
-            {store && (
-              <>
-                <hr />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="pop-row"
-                  onClick={() => {
-                    const sel = window.getSelection();
-                    close();
-                    setMaking({ range: sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null });
-                  }}
-                >
-                  <span>New theme…</span>
-                </button>
-              </>
-            )}
-          </>
+      <span className="theme-picks" role="group" aria-label="Theme for new marks">
+        {themes.map((theme, i) =>
+          pick(theme.name, activeIds.includes(theme.id), themeShortcut(i), () => onPick(theme.id, theme.color), <ThemeFlag color={theme.color} cut={i} />, theme.id)
         )}
-      </BarMenu>
+        {pick('Untagged', !names.length, undefined, () => onPick(null), <span aria-hidden="true" className="tool-swatch untagged" />, 'untagged')}
+        {store && (
+          <BarButton
+            icon={Plus}
+            tip="New theme"
+            aria-haspopup="dialog"
+            onMouseDown={keepSelection}
+            onClick={() => {
+              const sel = window.getSelection();
+              setMaking({ range: sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null });
+            }}
+          />
+        )}
+      </span>
+      <span className="theme-now" aria-live="polite" title={now}>
+        {now}
+      </span>
       {making && store && (
         <Dialog title="New theme" onClose={() => setMaking(null)}>
           <div className="mt-3">

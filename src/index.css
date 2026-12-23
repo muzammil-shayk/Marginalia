@@ -1257,11 +1257,18 @@ main[data-annotation-surface] ::selection {
     padding-left: 84px;
   }
   .r-tools {
-    min-height: 44px;
-    flex-wrap: wrap;
-    gap: 4px 2px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     padding-block: 5px;
     border-bottom: 1px solid var(--line);
+  }
+  .r-row {
+    min-height: 32px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 2px;
   }
   .r-title {
     min-width: 0;
@@ -1355,10 +1362,46 @@ main[data-annotation-surface] ::selection {
     color: var(--nav-active-fg);
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
-  .tool-theme > span:not(.flag, .tool-swatch) {
-    max-width: 118px;
+  /* The second row never breaks: with very many themes the flags take a second line of their own. */
+  .r-row.themes {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .r-row.themes > .r-sep {
+    margin-top: 6px;
+  }
+  .theme-picks {
+    min-width: 0;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 2px;
+  }
+  .theme-pick {
+    position: relative;
+  }
+  /* Chosen: a bar under the flag as well as the ground, so it does not rest on colour. */
+  .theme-pick[aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    left: 7px;
+    bottom: 4px;
+    width: 18px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+  /* One fixed place and share of the row, so a longer name moves nothing. */
+  .theme-now {
+    flex: 1 0 100px;
+    min-width: 0;
+    padding-left: 8px;
+    line-height: 32px;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-weight: 600;
+  }
+  .theme-now ~ .r-gap {
+    display: none;
   }
   .tool-swatch {
     flex: none;
@@ -1368,7 +1411,12 @@ main[data-annotation-surface] ::selection {
     background: var(--c);
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
   }
-  :is(.dark, [data-focus] .on-room) .tool-swatch {
+  .tool-swatch.untagged {
+    background: none;
+    border: 1.5px solid var(--muted);
+    box-shadow: none;
+  }
+  :is(.dark, [data-focus] .on-room) .tool-swatch:not(.untagged) {
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
   }
   .page-nav {
@@ -1415,11 +1463,8 @@ main[data-annotation-surface] ::selection {
     font-variant-numeric: tabular-nums;
   }
   /* The 900px window beside the rail. */
-  .r-tools[data-tight] .wide-label {
-    display: none;
-  }
   .r-tools[data-tight] .r-sep {
-    margin: 0 3px;
+    margin-inline: 2px;
   }
   .r-tools[data-tight] .icon-btn {
     width: 30px;
@@ -1427,8 +1472,8 @@ main[data-annotation-surface] ::selection {
   .r-tools[data-tight] .btn {
     padding: 0 7px;
   }
-  .r-tools[data-tight] .tool-theme > span:not(.flag, .tool-swatch) {
-    max-width: 78px;
+  .r-tools[data-tight] .theme-now {
+    flex-basis: 76px;
   }
   /* The page box still says it in words ("Page, of 60"). */
   .r-tools[data-tight] .page-nav span {
@@ -1445,6 +1490,9 @@ main[data-annotation-surface] ::selection {
     }
     .r-head .r-sep {
       margin-left: auto;
+    }
+    .r-row.themes {
+      flex-wrap: wrap;
     }
   }
   /* The text reader's page. */

@@ -10,7 +10,7 @@ import { isTextAnchored } from '../annotationModel';
 import { escapeConsumes, isTypingTarget, resolveWorkspaceKey } from '../workspaceKeys';
 import { toggleThemeId } from '../../../utils/markThemes';
 import type { WorkspaceMarks, WorkspaceSelection } from './workspaceState';
-import type { PdfToolStyles } from './usePdfToolStyles';
+import { SELECTION_KINDS, type PdfToolStyles } from './usePdfToolStyles';
 import type { MarkMutations } from './useMarkMutations';
 import type { TextMarking } from './useTextMarking';
 
@@ -58,9 +58,7 @@ export function useWorkspaceKeys(deps: UseWorkspaceKeysDeps) {
       const theme =
         settings.activeThemes.find((t) => t.id === main) ?? (justCreatedTheme.current?.id === main ? justCreatedTheme.current : undefined);
       if (theme) {
-        (['highlight', 'underline', 'strikeout', 'question', 'star', 'exclamation', 'note'] as const).forEach(
-          (kind) => setToolColor(kind, theme.color)
-        );
+        SELECTION_KINDS.forEach((kind) => setToolColor(kind, theme.color));
       }
     },
     [settings.activeThemes, setToolColor, toggleActiveTheme, activeThemeIds]

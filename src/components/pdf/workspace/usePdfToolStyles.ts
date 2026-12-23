@@ -4,7 +4,7 @@
  * PdfWorkspace).
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { UserSettings } from '../../../types';
 import {
   BracketSide,
@@ -24,6 +24,9 @@ export interface UsePdfToolStylesDeps {
   settings: UserSettings;
 }
 
+/** What a selected passage can be marked with: picking a theme gives all of these its colour. */
+export const SELECTION_KINDS = ['highlight', 'underline', 'strikeout', 'question', 'star', 'exclamation', 'note'] as const;
+
 export function usePdfToolStyles(deps: UsePdfToolStylesDeps) {
   const { settings } = deps;
 
@@ -34,7 +37,12 @@ export function usePdfToolStyles(deps: UsePdfToolStylesDeps) {
    */
   const [activeThemeIds, setActiveThemeIds] = useState<string[]>(() => (settings.activeThemes[0] ? [settings.activeThemes[0].id] : []));
   const activeThemeId = activeThemeIds[0] ?? null;
-  const setActiveThemeId = useCallback((id: string | null) => setActiveThemeIds(id ? [id] : []), []);
+  /** A theme just picked, until its colour has reached the text tools: a new one is not in settings yet. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const setActiveThemeId = useCallback((id: string | null) => {
+    setActiveThemeIds(id ? [id] : []);
+    setPicked(id);
+  }, []);
   const toggleActiveTheme = useCallback((id: string) => setActiveThemeIds((prev) => toggleThemeId(prev, id)), []);
   // Never a theme that is not in the list (see knownTheme.ts).
   useKnownThemes(activeThemeIds, setActiveThemeIds, settings.activeThemes);
@@ -69,6 +77,12 @@ export function usePdfToolStyles(deps: UsePdfToolStylesDeps) {
       text: pick(0)
     };
   });
+  useEffect(() => {
+    const color = settings.activeThemes.find((t) => t.id === picked)?.color;
+    if (!color) return;
+    setPicked(null);
+    setToolColors((prev) => ({ ...prev, ...Object.fromEntries(SELECTION_KINDS.map((kind) => [kind, color])) }));
+  }, [picked, settings.activeThemes]);
   /** Stroke weight per tool, so a heavy pen and a fine box can coexist. */
   const [toolWeights, setToolWeights] = useState<Record<string, number>>({
     ink: 0.0028,

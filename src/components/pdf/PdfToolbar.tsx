@@ -52,9 +52,8 @@ import { NEUTRAL_COLORS } from './StyleControls';
 import { UserSettings } from '../../types';
 import type { PdfViewMode } from '../../utils/documentStorage';
 import { HoverTooltip } from '../HoverTooltip';
-import { BarButton, BarMenu, BarPanel, Caret, ThemeButton, ToolButton, UndoRedo, useBarWidth } from '../ReadingBar';
+import { BarButton, BarPanel, Caret, ThemePicker, ToolButton, UndoRedo, themePickerWidth, useBarWidth } from '../ReadingBar';
 import type { ThemeStore } from '../themeStore';
-import { TOOL_HOTKEYS, withShortcut } from './workspaceKeys';
 import { ToolStyle } from './toolbar/ToolStyle';
 
 export { NEUTRAL_COLORS, WEIGHT_STEPS } from './StyleControls';
@@ -121,15 +120,16 @@ interface PdfToolbarProps {
   isDark?: boolean;
 }
 
+/** Every tool, in the bar's order: select, mark text, draw, write, hide, erase; the most used first in each. */
 export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType; hint: string }[][] = [
+  // Select: the resting state. Text is freely selectable, marks can be picked, nothing is
+  // drawn. Returning to it is how you stop a drawing tool being armed.
+  [{ id: 'select', label: 'Select', icon: MousePointer2, hint: 'Select text and marks, and drag marks around' }],
   [
-    // Select: the resting state. Text is freely selectable, marks can be picked, nothing is
-    // drawn. Returning to it is how you stop a drawing tool being armed.
-    { id: 'select', label: 'Select', icon: MousePointer2, hint: 'Select text and marks, and drag marks around' },
     { id: 'highlight', label: 'Highlight', icon: Highlighter, hint: 'Select text to highlight it' },
-    { id: 'area', label: 'Area highlight', icon: AreaSelect, hint: 'Drag a box over a figure, table or image to highlight that area' },
     { id: 'underline', label: 'Underline', icon: Underline, hint: 'Select text to underline it' },
     { id: 'strikeout', label: 'Strikeout', icon: Strikethrough, hint: 'Select text to strike it out' },
+    { id: 'area', label: 'Area highlight', icon: AreaSelect, hint: 'Drag a box over a figure, table or image to highlight that area' },
     {
       id: 'terminology',
       label: 'Terminology',
@@ -140,11 +140,10 @@ export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType;
   [
     { id: 'ink', label: 'Pen', icon: PenLine, hint: 'Draw freehand' },
     { id: 'inkArrow', label: 'Freehand arrow', icon: PenArrow, hint: 'Draw freehand; an arrowhead is added where you lift the pen' },
-    { id: 'mask', label: 'Black it out', icon: EyeOff, hint: 'Black out words, a box or a freehand stroke (choose in its options)' },
-    { id: 'rect', label: 'Rectangle', icon: Square, hint: 'Drag a rectangle' },
-    { id: 'ellipse', label: 'Ellipse', icon: Circle, hint: 'Drag an ellipse' },
     { id: 'arrow', label: 'Arrow', icon: ArrowUpRight, hint: 'Drag to draw an arrow on the page' },
     { id: 'line', label: 'Line', icon: Minus, hint: 'Drag a line' },
+    { id: 'rect', label: 'Rectangle', icon: Square, hint: 'Drag a rectangle' },
+    { id: 'ellipse', label: 'Ellipse', icon: Circle, hint: 'Drag an ellipse' },
     {
       id: 'bracket',
       label: 'Bracket',
@@ -154,19 +153,10 @@ export const TOOL_GROUPS: { id: PdfTool; label: string; icon: React.ElementType;
   ],
   [
     { id: 'note', label: 'Note', icon: StickyNote, hint: 'Click to place a handwritten sticky note' },
-    { id: 'text', label: 'Text box', icon: Type, hint: 'Drag a box, then type' },
-    { id: 'erase', label: 'Erase', icon: Eraser, hint: 'Click a mark to delete it' }
-  ]
-];
-
-
-/** The tools always in the row; the others are one press away under "More tools", grouped by what they do. */
-const MAIN_TOOLS: PdfTool[] = ['select', 'highlight', 'underline', 'note', 'ink', 'erase'];
-const EXTRA_TOOLS: [string, PdfTool[]][] = [
-  ['Mark text', ['area', 'strikeout', 'terminology']],
-  ['Draw', ['inkArrow', 'rect', 'ellipse', 'arrow', 'line', 'bracket']],
-  ['Write', ['text']],
-  ['Hide', ['mask']]
+    { id: 'text', label: 'Text box', icon: Type, hint: 'Drag a box, then type' }
+  ],
+  [{ id: 'mask', label: 'Black it out', icon: EyeOff, hint: 'Black out words, a box or a freehand stroke (choose in its options)' }],
+  [{ id: 'erase', label: 'Erase', icon: Eraser, hint: 'Click a mark to delete it' }]
 ];
 const TOOL_BY_ID = new Map(TOOL_GROUPS.flat().map((t) => [t.id, t]));
 
@@ -221,7 +211,13 @@ const PageNav: React.FC<{ page: number; count: number; onStep: (step: 1 | -1) =>
 export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
   const { tool, onToolChange, hasSelection, settings, activeThemeIds, onThemeChange, themeStore, toolColors, onToolColorChange, toolWeights, onToolWeightChange, toolStrokeStyles, onToolStrokeStyleChange, openSubmenuFor, onSubmenuOpenChange, onSubmenuOpened } = props;
   const { onUndo, onRedo, canUndo, canRedo, scale, onScaleChange, onFitWidth, onFitPage, currentPage, pageCount, onStepPage, onGoToPage, viewMode, onViewModeChange, isDark = false } = props;
-  const { ref, folded, tight } = useBarWidth();
+  const { ref, width } = useBarWidth();
+  // Tools, paging, views and zoom take 1238 in one row. Below that views and zoom fold into "View" (1019);
+  // below that too, paging and View move down beside the themes.
+  const folded = width < 1244;
+  const tight = width < 1026;
+  // Themes and style join them where there is room for everything, else they are the second row.
+  const oneRow = width >= 1244 + 90 + themePickerWidth(settings.activeThemes.length);
 
   const stepZoom = (direction: 1 | -1) => {
     // Stepping out goes to the nearest step BELOW the current scale, stepping in to the nearest
@@ -236,10 +232,6 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
     const above = ZOOM_STEPS.find((s) => s > scale + 0.001);
     onScaleChange(above ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
   };
-
-  // One of the other tools keeps a place in the row: the one last used.
-  const [extra, setExtra] = useState<PdfTool>('area');
-  if (tool !== extra && !MAIN_TOOLS.includes(tool)) setExtra(tool);
 
   // The tool whose options are asked for, which may be about to be armed; else the one in hand.
   const styled = (openSubmenuFor ?? tool) as PdfTool;
@@ -268,67 +260,8 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
     </span>
   );
 
-  return (
-    <div ref={ref} className="r-tools" role="group" aria-label="Marking tools and view" data-tight={tight || undefined}>
-      {[...MAIN_TOOLS, extra].map((id) => {
-        const { label, icon, hint } = TOOL_BY_ID.get(id)!;
-        // A text tool with text already selected will act on that selection right now, so it says so.
-        return <ToolButton key={id} id={id} label={label} hint={hint} icon={icon} active={tool === id} acts={hasSelection && isTextAnchored(id)} onTap={() => onToolChange(id)} />;
-      })}
-      <BarMenu
-        label="More tools"
-        button={
-          <>
-            <span>
-              More<span className="wide-label"> tools</span>
-            </span>
-            <Caret />
-          </>
-        }
-      >
-        {(close) =>
-          EXTRA_TOOLS.map(([head, ids]) => (
-            <React.Fragment key={head}>
-              <div className="pop-head">{head}</div>
-              {ids.map((id) => {
-                const { label, icon: Icon, hint } = TOOL_BY_ID.get(id)!;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={tool === id}
-                    aria-label={withShortcut(label, TOOL_HOTKEYS[id])}
-                    aria-keyshortcuts={TOOL_HOTKEYS[id]}
-                    title={hint}
-                    data-mark-tool
-                    className="pop-row"
-                    onClick={() => {
-                      close();
-                      onToolChange(id);
-                    }}
-                  >
-                    <Icon />
-                    <span>{label}</span>
-                    <small>{TOOL_HOTKEYS[id]}</small>
-                  </button>
-                );
-              })}
-            </React.Fragment>
-          ))
-        }
-      </BarMenu>
-      <span aria-hidden className="r-sep" />
-      <ThemeButton
-        themes={settings.activeThemes}
-        activeIds={activeThemeIds}
-        store={themeStore}
-        isDark={isDark}
-        onPick={(id, color) => {
-          onThemeChange(id);
-          if (color && tool !== 'erase' && tool !== 'select') onToolColorChange(tool, color);
-        }}
-      />
+  const marks = (
+    <>
       <ToolStyle
         disabled={!hasStyle}
         color={toolColors[styled] ?? NEUTRAL_COLORS[0]}
@@ -371,7 +304,21 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
         onForceHandled={onSubmenuOpened}
       />
       <span aria-hidden className="r-sep" />
-      <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={onUndo} redo={onRedo} />
+      <ThemePicker
+        themes={settings.activeThemes}
+        activeIds={activeThemeIds}
+        store={themeStore}
+        isDark={isDark}
+        onPick={(id, color) => {
+          onThemeChange(id);
+          if (color && tool !== 'erase' && tool !== 'select') onToolColorChange(tool, color);
+        }}
+      />
+    </>
+  );
+
+  const paging = (
+    <>
       <span className="r-gap" />
       <PageNav page={currentPage} count={pageCount} onStep={onStepPage} onGoTo={onGoToPage} />
       <span aria-hidden className="r-sep" />
@@ -406,6 +353,36 @@ export const PdfToolbar: React.FC<PdfToolbarProps> = (props) => {
           {views}
           {zoom}
         </>
+      )}
+    </>
+  );
+
+  return (
+    <div ref={ref} className="r-tools" role="group" aria-label="Marking tools and view" data-tight={tight || undefined}>
+      <div className="r-row">
+        {TOOL_GROUPS.map((group) => (
+          <React.Fragment key={group[0].id}>
+            {group.map(({ id, label, icon, hint }) => (
+              // A text tool with text already selected will act on that selection right now, so it says so.
+              <ToolButton key={id} id={id} label={label} hint={hint} icon={icon} active={tool === id} acts={hasSelection && isTextAnchored(id)} onTap={() => onToolChange(id)} />
+            ))}
+            <span aria-hidden className="r-sep" />
+          </React.Fragment>
+        ))}
+        <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={onUndo} redo={onRedo} />
+        {oneRow && (
+          <>
+            <span aria-hidden className="r-sep" />
+            {marks}
+          </>
+        )}
+        {!tight && paging}
+      </div>
+      {!oneRow && (
+        <div className="r-row themes">
+          {marks}
+          {tight && paging}
+        </div>
       )}
     </div>
   );

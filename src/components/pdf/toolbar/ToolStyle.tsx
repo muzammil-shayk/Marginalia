@@ -80,7 +80,7 @@ export const ToolStyle: React.FC<ToolStyleProps> = ({ disabled, label, color, th
     button={
       <>
         <span aria-hidden="true" className="tool-swatch" style={{ '--c': color } as React.CSSProperties} />
-        <span className="wide-label">Style</span>
+        <span>Style</span>
       </>
     }
   >

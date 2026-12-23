@@ -9,7 +9,7 @@ import { type ReaderCollapse } from './useReaderCollapse';
 import { PoetryPanel } from '../PoetryView';
 import { FindBar } from '../FindBar';
 import { FocusChrome, FocusExit } from '../FocusMode';
-import { ReadingHead, ThemeButton, ToolButton, UndoRedo } from '../ReadingBar';
+import { ReadingHead, ThemePicker, ToolButton, UndoRedo, themePickerWidth, useBarWidth } from '../ReadingBar';
 import type { Screen, TransitionType, UserSettings } from '../../types';
 import { HoverTooltip } from '../HoverTooltip';
 import { TEXT_TOOLS } from './readerParts';
@@ -52,6 +52,10 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, on
   const { activeJump, setActiveJump, find } = extras;
   const acts = Boolean(pendingSelection?.length);
   const row = (close: () => void, act: () => void) => ({ type: 'button' as const, className: 'pop-row', onClick: () => (close(), act()) });
+  const { ref: barRef, width } = useBarWidth();
+  // The tools, undo and the page views take 350; the themes sit between them, or below when there are too many.
+  const oneRow = width >= 350 + themePickerWidth(settings.activeThemes.length);
+  const picker = <ThemePicker themes={settings.activeThemes} activeIds={activeThemeIds} store={themeStore} isDark={isDark || focusMode} onPick={(id) => setActiveThemeId(id)} />;
   return (
   <>
       <FocusChrome focus={focusMode} selecting={Boolean(acts || selectedIds.length)}>
@@ -118,28 +122,35 @@ export const ReaderControlBar: React.FC<ReaderControlBarProps> = ({ settings, on
             </>
           )}
         />
-        <div className="r-tools" role="group" aria-label="Marking tools and view">
-          <ToolButton id="select" label="Select" hint="Select text and marks" icon={MousePointer2} active={tool === 'select'} onTap={() => tool !== 'select' && handleToolTap('select')} />
-          {TEXT_TOOLS.map(({ id, label, icon }) => (
-            <ToolButton key={id} id={id} label={label} hint={`Select text to ${id === 'terminology' ? 'mark it as terminology' : `${label.toLowerCase()} it`}`} icon={icon} active={tool === id} acts={acts} onTap={() => handleToolTap(id)} />
-          ))}
-          <span aria-hidden className="r-sep" />
-          <ThemeButton themes={settings.activeThemes} activeIds={activeThemeIds} store={themeStore} isDark={isDark || focusMode} onPick={(id) => setActiveThemeId(id)} />
-          <span aria-hidden className="r-sep" />
-          <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={undo} redo={redo} />
-          <span className="r-gap" />
-          <span className="seg max-md:hidden" role="radiogroup" aria-label="Pages in view">
-            <HoverTooltip label="1 page (scroll)">
-              <button type="button" role="radio" aria-checked={!spreadPref} aria-label="1 page (scroll)" onClick={() => spreadPref && toggleSpread()}>
-                1
-              </button>
-            </HoverTooltip>
-            <HoverTooltip label={spreadPref && !spreadFits ? 'Two-page spread (window too narrow, showing one page)' : 'Two-page spread (← → turn pages)'}>
-              <button type="button" role="radio" aria-checked={spreadPref} aria-label="Two-page spread" onClick={() => !spreadPref && toggleSpread()}>
-                2
-              </button>
-            </HoverTooltip>
-          </span>
+        <div ref={barRef} className="r-tools" role="group" aria-label="Marking tools and view">
+          <div className="r-row">
+            <ToolButton id="select" label="Select" hint="Select text and marks" icon={MousePointer2} active={tool === 'select'} onTap={() => tool !== 'select' && handleToolTap('select')} />
+            {TEXT_TOOLS.map(({ id, label, icon }) => (
+              <ToolButton key={id} id={id} label={label} hint={`Select text to ${id === 'terminology' ? 'mark it as terminology' : `${label.toLowerCase()} it`}`} icon={icon} active={tool === id} acts={acts} onTap={() => handleToolTap(id)} />
+            ))}
+            <span aria-hidden className="r-sep" />
+            <UndoRedo canUndo={canUndo} canRedo={canRedo} undo={undo} redo={redo} />
+            {oneRow && (
+              <>
+                <span aria-hidden className="r-sep" />
+                {picker}
+              </>
+            )}
+            <span className="r-gap" />
+            <span className="seg max-md:hidden" role="radiogroup" aria-label="Pages in view">
+              <HoverTooltip label="1 page (scroll)">
+                <button type="button" role="radio" aria-checked={!spreadPref} aria-label="1 page (scroll)" onClick={() => spreadPref && toggleSpread()}>
+                  1
+                </button>
+              </HoverTooltip>
+              <HoverTooltip label={spreadPref && !spreadFits ? 'Two-page spread (window too narrow, showing one page)' : 'Two-page spread (← → turn pages)'}>
+                <button type="button" role="radio" aria-checked={spreadPref} aria-label="Two-page spread" onClick={() => !spreadPref && toggleSpread()}>
+                  2
+                </button>
+              </HoverTooltip>
+            </span>
+          </div>
+          {!oneRow && <div className="r-row themes">{picker}</div>}
         </div>
         {find.open && (
           <div className="r-find">

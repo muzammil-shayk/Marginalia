@@ -20,7 +20,7 @@ export const blackout: Scene = {
   how: (
     <>
       <EyeOff />
-      Pick Black it out under More tools above a PDF, drag over the words, then export.
+      Pick Black it out in the bar above a PDF, drag over the words, then export.
     </>
   ),
   more: [

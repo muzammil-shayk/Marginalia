@@ -77,7 +77,7 @@ export const shapes: Scene = {
   how: (
     <>
       <Braces />
-      Pick a shape under More tools above a PDF and drag from where it starts to where it ends.
+      Pick a shape in the bar above a PDF and drag from where it starts to where it ends.
     </>
   ),
   more: [

@@ -102,22 +102,20 @@ async function main() {
   await win.loadURL(base);
   const ok = await js(`
     for (const t0 = performance.now(); performance.now() - t0 < 20000; await new Promise((r) => setTimeout(r, 100)))
-      if (document.querySelector('button[aria-label="More tools"]') && document.querySelector('[data-page-number="1"] .marginalia-text-layer span')) return true;
+      if (document.querySelector('button[data-mark-tool][aria-label^="Freehand arrow"]') && document.querySelector('[data-page-number="1"] .marginalia-text-layer span')) return true;
     return false;
   `);
   if (!ok) throw new Error('the workspace never showed its tools and page 1');
 
-  /** Picks a tool from the bar, or from More tools, which then puts it in the bar; whether the bar shows it picked. */
+  /** Picks a tool from the bar and closes its options, which open over the page; whether the bar shows it picked. */
   const arm = (label) =>
     js(`
       const find = () => [...document.querySelectorAll('button[data-mark-tool]')].find((e) => e.getAttribute('aria-label').startsWith(${JSON.stringify(label)}) && e.checkVisibility());
-      if (!find()) {
-        document.querySelector('button[aria-label="More tools"]').click();
-        await new Promise((r) => setTimeout(r, 200));
-      }
       if (!find()) return 'missing';
       find().click();
       await new Promise((r) => setTimeout(r, 300));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
       return find()?.getAttribute('aria-pressed') ?? 'missing';
     `);
   /** Draws through page-fraction points on page 1 with real mouse input. */
