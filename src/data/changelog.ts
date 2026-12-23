@@ -22,9 +22,30 @@ export interface ReleaseNote {
   highlights: ChangelogItem[];
 }
 
-export const CURRENT_APP_VERSION = '3.0.2';
+export const CURRENT_APP_VERSION = '3.0.3';
 
 export const CHANGELOG_RELEASES: ReleaseNote[] = [
+  {
+    version: '3.0.3',
+    title: 'Move Around, Then Turn',
+    date: 'December 2026',
+    summary:
+      'A small update. On a zoomed-in PDF, a sideways trackpad swipe now moves around the page before it turns it.',
+    highlights: [
+      {
+        category: 'improvement',
+        title: 'Swipe around a zoomed-in page',
+        description:
+          'In the 2-page view of a PDF, when you have zoomed in wider than the window, a sideways trackpad swipe now moves around the page, on Windows and on a Mac. Before, it turned the page.'
+      },
+      {
+        category: 'improvement',
+        title: 'Swipe again at the edge to turn',
+        description:
+          'When you are already at the edge, the next swipe that way turns the page. The swipe that brings you to the edge never turns it by itself. Going forward you land on the left side of the new pages, and going back on the right side. On a touchscreen, a finger does the same.'
+      }
+    ]
+  },
   {
     version: '3.0.2',
     title: 'Every Tool on the Toolbar',
