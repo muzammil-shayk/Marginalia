@@ -1866,35 +1866,43 @@ main[data-annotation-surface] ::selection {
     margin-inline: auto;
     container-type: inline-size;
   }
-  /* Settings: two columns of whole sections when there is room, else one narrower centred column. */
-  @container (max-width: 899.98px) {
+  /* Settings: a rail just wide enough for the section names, rows of about 760px beside it. */
+  .set-page {
+    max-width: 940px;
+  }
+  /* Low enough that a sound's picker and its Try button stay on one line at the smallest window. */
+  .set-page .set-row > :first-child {
+    flex-basis: 200px;
+  }
+  /* Section names in a left column when there is room, else one narrower centred column. */
+  @container (max-width: 879.98px) {
     .set-page > * {
       max-width: 760px;
       margin-inline: auto;
     }
   }
-  @container (min-width: 900px) {
-    .set-cols {
+  @container (min-width: 880px) {
+    .set-page .set-section {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: start;
-      gap: 56px;
+      grid-template-columns: 150px minmax(0, 1fr);
+      column-gap: 28px;
+      align-content: start;
     }
-    .set-cols > div > :first-child {
-      padding-top: 0;
-      border-top: 0;
+    .set-page .set-section > h2 {
+      grid-column: 1;
+      grid-row: 1 / span 20;
+      align-self: start;
     }
-    .set-cols .set-row :is(.field, .pick, input[type='range']) {
-      width: 208px;
+    .set-page .set-section > :not(h2) {
+      grid-column: 2;
+    }
+    .set-page .set-section > button {
+      justify-self: start;
     }
   }
   /* "Edit themes" on the tracker scrolls here: the name stops clear of the window's top edge. */
   .set-page .set-section {
     scroll-margin-top: 32px;
-  }
-  /* Low enough that a sound's picker and its Try button stay on one line in the narrowest column. */
-  .set-page .set-row > :first-child {
-    flex-basis: 110px;
   }
   /* Add Document: the file and paste column, with class pack and Recent beside it. */
   @container (min-width: 820px) {

@@ -55,7 +55,7 @@ export const SettingsReading: React.FC<{ onUpdateSettings: Update; settings: Use
         max={26}
         value={settings.fontSize}
         onChange={(e) => onUpdateSettings((p) => ({ ...p, fontSize: Number(e.target.value) }))}
-        className="max-w-full accent-[var(--mustard)] cursor-pointer"
+        className="w-[260px] max-w-full accent-[var(--mustard)] cursor-pointer"
       />
     </div>
     <div id="settings-profile-section" className="set-row">
