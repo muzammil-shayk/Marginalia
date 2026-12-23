@@ -49,6 +49,9 @@ export interface UsePdfNavigationDeps {
   tool?: PdfTool;
 }
 
+/** Zoomed in wider than the window: sideways movement pans, it does not turn. */
+const isWider = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+
 export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const { tool, docId, jumpToPage, resumeReading, zoomTouchedRef } = deps;
   const { currentPage, fittedRef, pageCount, pdf, restoredPageRef, scale, scrollRef, setCurrentPage, setReached, setLayoutSettled, setScale, setViewMode, viewMode } = deps.view;
@@ -287,12 +290,13 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [bookOn, stepBook]);
-  // Not while a drawing tool is armed: the finger is drawing, not turning.
+  // Not while a drawing tool is armed (the finger is drawing) or zoomed in wider than the window (the swipe pans).
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const swipeBlocked = useCallback(() => {
     const t = toolRef.current;
-    return !bookRef.current || Boolean(t && t !== 'select' && !isTextAnchored(t));
+    const el = scrollRef.current;
+    return !bookRef.current || Boolean(t && t !== 'select' && !isTextAnchored(t)) || Boolean(el && isWider(el));
   }, []);
   // A sideways swipe (finger, pen, trackpad) turns the book too.
   useSwipeTurn(scrollRef, stepBook, bookOn, swipeBlocked);
@@ -301,7 +305,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     const el = scrollRef.current;
     if (!el?.firstElementChild || !bookOn || !bookEl) return;
     const observer = new ResizeObserver(() => {
-      el.style.touchAction = el.scrollWidth > el.clientWidth ? '' : 'pan-y pinch-zoom';
+      el.style.touchAction = isWider(el) ? '' : 'pan-y pinch-zoom';
     });
     observer.observe(el);
     observer.observe(el.firstElementChild);

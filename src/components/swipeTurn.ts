@@ -42,7 +42,7 @@ const leadAfter = (lead: number, e: WheelLike) => Math.max(0, lead + Math.abs(e.
 
 /**
  * A wheel listener that sums sideways trackpad scrolling into one swipe. While `blocked()` (a tool
- * armed, text selected) the wheel event is left alone, so the page can still scroll sideways.
+ * armed, text selected, page wider than the window) the wheel event is left alone, so the page can still scroll sideways.
  */
 export function createWheelTurn(
   onStep: (step: 1 | -1) => void,
