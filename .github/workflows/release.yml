@@ -45,11 +45,6 @@ jobs:
     strategy:
       # One platform failing should not discard the installer the other one produced.
       fail-fast: false
-      # Both jobs publish to the *same* release (matched by the version in package.json). Run
-      # them one at a time: electron-builder's GitHub publisher has a known race when two
-      # processes update the same release concurrently — one can recreate the release object
-      # mid-flight and silently drop the assets the other already uploaded.
-      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
@@ -57,7 +52,7 @@ jobs:
             artifacts: |
               release/*.exe
               release/latest.yml
-          - os: macos-latest
+          - os: macos-26-intel
             target: --mac
             artifacts: |
               release/*.dmg
@@ -76,6 +71,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # An Intel host installs only the x64 canvas binary; the arm64 app needs its own.
+      - name: Add both Mac canvas binaries
+        if: runner.os == 'macOS'
+        run: |
+          V="$(node -p "require('@napi-rs/canvas/package.json').version")"
+          npm install --no-save --force "@napi-rs/canvas-darwin-arm64@$V" "@napi-rs/canvas-darwin-x64@$V"
 
       - name: Build the app
         run: npm run build
@@ -110,6 +112,13 @@ jobs:
           # apply an update to an unsigned app, so auto-update only actually installs itself on
           # Windows until this app is code-signed and notarized.
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Check each Mac app has its own canvas binary
+        if: runner.os == 'macOS'
+        run: |
+          MODULES=Marginalia.app/Contents/Resources/app.asar.unpacked/node_modules/@napi-rs
+          ls release/mac-arm64/$MODULES/canvas-darwin-arm64/*.node
+          ls release/mac/$MODULES/canvas-darwin-x64/*.node
 
       # Also kept as a workflow artifact, so a manual run without a tag still produces something
       # downloadable even before the release goes up.
