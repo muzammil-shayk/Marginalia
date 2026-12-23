@@ -12,8 +12,8 @@
  * 6. The page number in 1, 2, 4 and 6 page views, and Keep reading landing on the saved page.
  * 7. The saved page survives failed answers, page edits, collapsing, quick presses and closing mid-turn.
  * 8. By hand: a finger swiped sideways turns the text spread and the PDF book, pans a page zoomed wider
- *    than the window (as a sideways wheel does), and moves the shelf; so does a sideways wheel. Up and
- *    down, neither turns. On a Mac the finger checks are skipped.
+ *    than the window (as a sideways wheel does) until a new swipe starts at its edge, which turns, and
+ *    moves the shelf; so does a sideways wheel. Up and down, neither turns. On a Mac the finger checks are skipped.
  * Also in book view: quick turns never skip a pair, a turn asked for during another starts within
  * about 350 ms, a turning leaf is never painted over by the old page's marks, and two quick
  * presses onto a cold pair never start the leaf on unpainted pages.
@@ -929,13 +929,31 @@ async function main() {
     const panned = (await js(across)) - panFrom;
     check('By hand: zoomed in wider than the window, a finger pans the page and does not turn it', panned > 100 && (await js(leftPage)) === '3', `panned ${panned} px, page ${await js(leftPage)}`);
   }
-  // From the left edge, then on past the right edge: it pans, and never turns.
-  await js(`document.querySelector('[data-annotation-surface]').scrollLeft = 0; return true;`);
-  await wheelBy(area, 20, 2);
-  const wheelPanned = await js(across);
-  await js(`const s = document.querySelector('[data-annotation-surface]'); s.scrollLeft = s.scrollWidth; return true;`);
-  await wheelBy(area, 20, 2);
-  check('By hand: zoomed in wider than the window, a sideways wheel pans the page and never turns it, even at the edge', wheelPanned > 100 && (await js(leftPage)) === '3', `panned ${wheelPanned} px, page ${await js(leftPage)}`);
+  // Swipes the way reading goes until one turns: [page, how far from the left edge, room left to the right] after each.
+  const where = `const s = document.querySelector('[data-annotation-surface]'); return [Number(document.querySelector('.spread-book [data-page-number]:not([data-offstage])').dataset.pageNumber), Math.round(s.scrollLeft), Math.round(s.scrollWidth - s.clientWidth - s.scrollLeft)];`;
+  const toEdge = async (swipe, page) => {
+    const seen = [await js(where)];
+    while (seen.length < 20 && seen.at(-1)[0] === page) {
+      await swipe();
+      seen.push(await js(where));
+    }
+    return seen;
+  };
+  /** Every swipe but the last pans, the one before it stops at the edge, and the last turns to `page` at its other edge. */
+  const turnsAtEdge = (seen, page, side) => seen.length > 2 && seen.at(-2)[3 - side] <= 2 && seen.at(-1)[0] === page && seen.at(-1)[side] <= 2 && seen.at(-1)[3 - side] > 100;
+  const start = (left) => js(`document.querySelector('[data-annotation-surface]').scrollLeft = ${left}; return true;`);
+  await start(0);
+  const wheelOn = await toEdge(() => wheelBy(area, 40, 2), 3);
+  check('By hand: zoomed in wider than the window, a sideways wheel pans to the edge; the next one turns, to the new left edge', turnsAtEdge(wheelOn, 5, 1), JSON.stringify(wheelOn));
+  const wheelBack = await toEdge(() => wheelBy(area, -40, 2), 5);
+  check('By hand: at the left edge a sideways wheel turns back, to the right edge', wheelBack.length === 2 && wheelBack[1][0] === 3 && wheelBack[1][2] <= 2, JSON.stringify(wheelBack));
+  if (touch) {
+    await start(0);
+    const fingerOn = await toEdge(() => finger(area, -400, 10), 3);
+    check('By hand: zoomed in wider than the window, a finger pans to the edge; the next one turns, to the new left edge', turnsAtEdge(fingerOn, 5, 1), JSON.stringify(fingerOn));
+    const fingerBack = await toEdge(() => finger(area, 400, 10), 5);
+    check('By hand: at the left edge a finger turns back, to the right edge', fingerBack.at(-1)[0] === 3 && fingerBack.at(-1)[2] <= 2 && fingerBack.slice(0, -1).every((s) => s[1] <= 2), JSON.stringify(fingerBack));
+  }
 
   for (let i = 0; i < 40; i++) await api('/documents', 'POST', { title: `Shelved ${i}`, text: 'One line.', format: 'TXT' });
   await enter({ currentScreen: 'home', uploadedLibrary: [], documentNotes: {}, documentFormats: {} }, ['.shelf .slot']);

@@ -6,14 +6,14 @@
 import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { useReducedMotion } from 'motion/react';
-import { afterFirstFrame, isLiveMutation, playTurn, snapshotPage, turnDirection, waitFor, DRAW_NOW_EVENT, STEP_WAIT_MAX_MS, TURN_WAIT_MAX_MS, TurnPrep, type PageBox, type TurnDirection, type TurnOptions } from '../../pageTurn';
+import { afterFirstFrame, isLiveMutation, playTurn, snapshotPage, turnDirection, waitFor, pointEase, DRAW_NOW_EVENT, STEP_WAIT_MAX_MS, TURN_MS, TURN_WAIT_MAX_MS, TurnPrep, type PageBox, type TurnDirection, type TurnOptions } from '../../pageTurn';
 import { bookStep } from './bookStep';
 import { keptDepth, pairStart, rowStart, sizedUpTo, stepRow } from './pageInView';
 import { pageRects, type Place } from './usePageInView';
 import { isTypingTarget } from '../workspaceKeys';
 import { isTextAnchored, type PdfTool } from '../annotationModel';
 import { playPageTurn } from '../../../audio/engine';
-import { useSwipeTurn } from '../../swipeTurn';
+import { useSwipeTurn, type SwipeEdge } from '../../swipeTurn';
 import { createDebouncedSaver } from '../../../hooks/debouncedSaver';
 import { registerUnloadFlush } from '../../../hooks/unloadFlush';
 import {
@@ -49,8 +49,12 @@ export interface UsePdfNavigationDeps {
   tool?: PdfTool;
 }
 
-/** Zoomed in wider than the window: sideways movement pans, it does not turn. */
-const isWider = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+/** Closer than this is at the edge: scroll positions are fractions at Windows' display scales. */
+const EDGE_PX = 2;
+/** Zoomed in wider than the window, there is something left to pan to that way (1 = right). */
+const hasRoom = (el: HTMLElement, step: 1 | -1) => (step === 1 ? el.scrollWidth - el.clientWidth - el.scrollLeft : el.scrollLeft) > EDGE_PX;
+/** The new pair's edge where reading goes on after a swipe at the old one's: left going forward, right going back. */
+const toFarEdge = (el: HTMLElement, step: 1 | -1) => (step === 1 ? 0 : el.scrollWidth - el.clientWidth);
 
 export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const { tool, docId, jumpToPage, resumeReading, zoomTouchedRef } = deps;
@@ -198,7 +202,12 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
       reduced: Boolean(reduceMotion)
     };
   };
+  /** The turn a swipe at the edge asked for: it also moves the view to the new pair's far edge. */
+  const edgeTurn = useRef<{ page: number; step: 1 | -1 } | null>(null);
   const startTurn = (page: number, animate: boolean) => {
+    const swiped = edgeTurn.current?.page === page ? edgeTurn.current.step : null;
+    edgeTurn.current = null;
+    const scroller = scrollRef.current;
     const from = Math.floor((pageRef.current - 1) / 2);
     const to = Math.floor((page - 1) / 2);
     const dir = turnDirection(from, to);
@@ -221,8 +230,28 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     const ready = reduceMotion ? null : prep.take(dir, turnKey(from, to));
     const options = ready ? null : turnOptions(from, to, dir);
     const t = ready ? ready.start(land) : options ? playTurn(options, land) : null;
-    if (!t || reduceMotion) return settle();
+    if (!t || reduceMotion) {
+      if (!swiped || !scroller) return settle();
+      flushSync(settle);
+      scroller.scrollLeft = toFarEdge(scroller, swiped);
+      return;
+    }
     turnRef.current = t;
+    if (swiped && scroller) {
+      // Along with the leaf, which would otherwise land out of sight.
+      const x0 = scroller.scrollLeft;
+      const t0 = performance.now();
+      let frame = 0;
+      const glide = () => {
+        scroller.scrollLeft = x0 + (toFarEdge(scroller, swiped) - x0) * pointEase((performance.now() - t0) / TURN_MS);
+        frame = requestAnimationFrame(glide);
+      };
+      glide();
+      void t.done.then(() => {
+        cancelAnimationFrame(frame);
+        scroller.scrollLeft = toFarEdge(scroller, swiped);
+      });
+    }
     prep.after(t.done);
     pendingPage.current = page;
     if (!whole) afterFirstFrame(land);
@@ -268,8 +297,9 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
   const turnOf = () => (bookRef.current ? bookTurnRef.current : null);
   /** One key press or swipe: see `bookStep`. */
   const stepBook = useCallback(
-    (step: 1 | -1) => {
+    (step: 1 | -1, swiped = false) => {
       const next = bookStep(pageRef.current, pendingRef.current?.page ?? null, step, pageCount);
+      edgeTurn.current = swiped && next ? { page: next.page, step } : null;
       if (next) turnOf()?.(next.page, true, next.now);
     },
     [pageCount]
@@ -290,27 +320,45 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [bookOn, stepBook]);
-  // Not while a drawing tool is armed (the finger is drawing) or zoomed in wider than the window (the swipe pans).
+  // Not while a drawing tool is armed (the finger is drawing).
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const swipeBlocked = useCallback(() => {
     const t = toolRef.current;
-    const el = scrollRef.current;
-    return !bookRef.current || Boolean(t && t !== 'select' && !isTextAnchored(t)) || Boolean(el && isWider(el));
+    return !bookRef.current || Boolean(t && t !== 'select' && !isTextAnchored(t));
   }, []);
-  // A sideways swipe (finger, pen, trackpad) turns the book too.
-  useSwipeTurn(scrollRef, stepBook, bookOn, swipeBlocked);
-  // A sideways finger turns while the book fits across; zoomed in wider than the window, it pans.
+  const [swipeEdge] = useState<SwipeEdge>(() => {
+    let timer = 0;
+    return {
+      room: (step) => Boolean(scrollRef.current && hasRoom(scrollRef.current, step)),
+      // By style, not by swallowing the wheel: once a gesture has scrolled, its events cannot be cancelled.
+      hold: (ms) => {
+        const el = scrollRef.current;
+        window.clearTimeout(timer);
+        if (!el) return;
+        el.style.overflowX = ms ? 'hidden' : '';
+        if (ms) timer = window.setTimeout(() => (el.style.overflowX = ''), ms);
+      }
+    };
+  });
+  // A sideways swipe (finger, pen, trackpad) turns the book too; zoomed in wider than the window, only from its edge.
+  useSwipeTurn(scrollRef, (step) => stepBook(step, true), bookOn, swipeBlocked, swipeEdge);
+  // The browser pans a finger where there is room that way; at an edge the finger is left to the swipe.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el?.firstElementChild || !bookOn || !bookEl) return;
-    const observer = new ResizeObserver(() => {
-      el.style.touchAction = isWider(el) ? '' : 'pan-y pinch-zoom';
-    });
+    const update = () => {
+      const right = hasRoom(el, 1);
+      const left = hasRoom(el, -1);
+      el.style.touchAction = right && left ? '' : `pan-y pinch-zoom${right ? ' pan-right' : ''}${left ? ' pan-left' : ''}`;
+    };
+    const observer = new ResizeObserver(update);
     observer.observe(el);
     observer.observe(el.firstElementChild);
+    el.addEventListener('scroll', update, { passive: true });
     return () => {
       observer.disconnect();
+      el.removeEventListener('scroll', update);
       el.style.touchAction = '';
     };
   }, [bookOn, bookEl]);

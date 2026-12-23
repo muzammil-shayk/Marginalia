@@ -118,6 +118,63 @@ test('up/down never turns: a mouse wheel, or a scroll that drifts sideways', () 
   }
 });
 
+/**
+ * Pages `MAX` px wider than the window, from `left`: what turned, and where the view is after each stream.
+ * The browser scrolls every event the page left alone; `late`: also those it took, as in a gesture that has scrolled.
+ */
+const MAX = 300;
+const wide = (reach: typeof APPLE_REACH, left: number, late: boolean, ...streams: Stream[]) => {
+  const steps: number[] = [];
+  const lefts: number[] = [];
+  let t = 1000;
+  let heldUntil = 0;
+  const w = createWheelTurn(
+    (s) => {
+      steps.push(s);
+      left = s === 1 ? 0 : MAX;
+    },
+    () => false,
+    reach,
+    { room: (s) => (s === 1 ? MAX - left : left) > 2, hold: (ms) => (heldUntil = t + ms) }
+  );
+  for (const { events, gap = 16, wait = 0 } of streams) {
+    for (const [x, y] of events) {
+      const e = wheelEvent(x, y, t);
+      w(e);
+      if ((late || !e.prevented) && t >= heldUntil) left = Math.min(MAX, Math.max(0, left + x));
+      t += gap;
+    }
+    t += wait;
+    lefts.push(left);
+  }
+  return { steps, lefts };
+};
+
+test('zoomed in: a swipe pans to the edge and stops; a new one there turns once, and its momentum moves nothing', () => {
+  const forward: Stream = { events: [[-1, 0], ...repeat(6, [24, 1]), ...momentum(42, 0.95)], wait: 300 };
+  const back: Stream = { events: forward.events.map(([x, y]) => [-x, y]), wait: 300 };
+  for (const reach of [APPLE_REACH, WINDOWS_REACH])
+    for (const late of [false, true]) {
+      assert.deepEqual(wide(reach, 100, late, forward), { steps: [], lefts: [MAX] }, 'into the edge');
+      assert.deepEqual(wide(reach, 100, late, forward, forward), { steps: [1], lefts: [MAX, 0] }, 'the next one');
+      assert.deepEqual(wide(reach, 200, late, back, back), { steps: [-1], lefts: [0, MAX] }, 'the other way');
+      assert.deepEqual(wide(reach, MAX, late, back), { steps: [], lefts: [0] }, 'back from the edge');
+      assert.deepEqual(wide(reach, MAX - 1.5, late, forward).steps, [1], 'a fraction short of the edge is the edge');
+      assert.deepEqual(wide(reach, MAX, late, forward, forward), { steps: [1], lefts: [0, MAX] }, 'after a turn it pans on');
+    }
+});
+
+test('zoomed in: a stutter in the swipe that turned does not pan the new pages', () => {
+  const stutter: Stream[] = [{ events: repeat(3, [40, 0]), wait: 230 }, { events: repeat(5, [40, 0]) }];
+  for (const late of [false, true]) assert.deepEqual(wide(APPLE_REACH, MAX, late, ...stutter), { steps: [1], lefts: [0, 0] });
+});
+
+test('zoomed in: one gesture back from the edge and out again pans; up/down is left alone', () => {
+  const there: Stream = { events: [...repeat(5, [-20, 0]), ...repeat(20, [20, 0])] };
+  assert.deepEqual(wide(APPLE_REACH, MAX, false, there), { steps: [], lefts: [MAX] });
+  assert.deepEqual(wide(WINDOWS_REACH, MAX, false, { events: repeat(10, [0, 100]) }), { steps: [], lefts: [MAX] });
+});
+
 /** A shelf the browser scrolls (`native`) or leaves alone, after `events`. */
 const pushed = (events: [number, number][], native: boolean) => {
   const el = { scrollLeft: 0 };

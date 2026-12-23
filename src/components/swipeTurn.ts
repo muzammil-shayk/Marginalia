@@ -40,15 +40,30 @@ type WheelLike = Pick<WheelEvent, 'ctrlKey' | 'deltaX' | 'deltaY' | 'timeStamp' 
  */
 const leadAfter = (lead: number, e: WheelLike) => Math.max(0, lead + Math.abs(e.deltaX) - Math.abs(e.deltaY));
 
+/** Content that may be wider than its scroller: a swipe pans it, and turns only when it starts at the edge. */
+export interface SwipeEdge {
+  /** There is something left to pan to that way (1 = towards the right edge). */
+  room: (step: 1 | -1) => boolean;
+  /** No sideways panning from now for this long, in place of any hold before; 0 ends it. For the momentum left after a turn. */
+  hold: (ms: number) => void;
+}
+/** Movement the other way below this, as fingers land, does not make a swipe at the edge a pan. */
+const PAN_MIN_PX = 4;
+
 /**
  * A wheel listener that sums sideways trackpad scrolling into one swipe. While `blocked()` (a tool
- * armed, text selected, page wider than the window) the wheel event is left alone, so the page can still scroll sideways.
+ * armed, text selected) the wheel event is left alone, so the page can still scroll sideways; so is
+ * a gesture that has room to pan (`edge`), to its end.
  */
 export function createWheelTurn(
   onStep: (step: 1 | -1) => void,
   blocked: () => boolean,
-  reach = IS_APPLE ? APPLE_REACH : WINDOWS_REACH
+  reach = IS_APPLE ? APPLE_REACH : WINDOWS_REACH,
+  edge?: SwipeEdge
 ) {
+  /** Whether there was room as the sideways movement began, by direction: a pan may reach the edge before we hear of it. */
+  let began = { 1: false, [-1]: false };
+  let panning = false;
   let x = 0;
   let lead = 0;
   let last = -Infinity;
@@ -60,13 +75,24 @@ export function createWheelTurn(
     const t = e.timeStamp;
     if (t - last > WHEEL_PAUSE_MS) {
       x = lead = 0;
-      turned = false;
+      turned = panning = false;
     }
     last = t;
+    if (turned) edge?.hold(Math.max(WHEEL_PAUSE_MS, cooldownUntil - t));
+    if (edge && !lead) began = { 1: edge.room(1), [-1]: edge.room(-1) };
     lead = leadAfter(lead, e);
     if (!lead) {
       x = 0;
       return;
+    }
+    if (edge && !turned) {
+      const net = x + e.deltaX;
+      const way = net > 0 ? 1 : -1;
+      if (panning || began[way]) {
+        panning ||= Math.abs(net) >= PAN_MIN_PX;
+        x = net;
+        return;
+      }
     }
     e.preventDefault();
     if (t < cooldownUntil) {
@@ -75,8 +101,18 @@ export function createWheelTurn(
     }
     x += e.deltaX;
     if (Math.abs(x) < (turned ? reach.more : reach.first)) return;
-    onStep(x > 0 ? 1 : -1);
+    const step = x > 0 ? 1 : -1;
     x = lead = 0;
+    // Too much for momentum: a new swipe with no pause after the turn, and the new pages have room.
+    if (turned && edge?.room(step)) {
+      turned = false;
+      panning = true;
+      edge.hold(0);
+      return;
+    }
+    onStep(step);
+    // All through the cooldown: a stutter in the turning swipe must not let the rest of it pan.
+    edge?.hold(WHEEL_COOLDOWN_MS);
     turned = true;
     cooldownUntil = t + WHEEL_COOLDOWN_MS;
   };
@@ -121,12 +157,14 @@ export function createWheelPush(el: { scrollLeft: number }, now: () => number = 
  * sideways movement as a pan and cancels the pointer.
  * `blocked` (read at the moment of the gesture) is true while a swipe must not turn, such as a
  * drawing tool being armed; text being selected always blocks it.
+ * `edge` (keep it stable): for content that can be wider than the element; see `SwipeEdge`.
  */
 export function useSwipeTurn(
   ref: RefObject<HTMLElement | null>,
   onStep: (step: 1 | -1) => void,
   enabled = true,
-  blocked?: () => boolean
+  blocked?: () => boolean,
+  edge?: SwipeEdge
 ): void {
   // Read late, so a turn that makes a new `onStep` does not start the listeners, and their cooldown, afresh.
   const latest = useRef({ onStep, blocked });
@@ -146,10 +184,10 @@ export function useSwipeTurn(
       if (!start || e.pointerId !== start.id) return;
       const step = swipeStep(e.clientX - start.x, e.clientY - start.y, performance.now() - start.t);
       start = null;
-      if (step && !selecting() && !isBlocked()) latest.current.onStep(step);
+      if (step && !edge?.room(step) && !selecting() && !isBlocked()) latest.current.onStep(step);
     };
     const onCancel = () => (start = null);
-    const onWheel = createWheelTurn((step) => latest.current.onStep(step), () => isBlocked() || selecting());
+    const onWheel = createWheelTurn((step) => latest.current.onStep(step), () => isBlocked() || selecting(), undefined, edge);
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onCancel);
@@ -160,5 +198,5 @@ export function useSwipeTurn(
       el.removeEventListener('pointercancel', onCancel);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [ref, enabled]);
+  }, [ref, enabled, edge]);
 }
