@@ -1,7 +1,7 @@
 /**
- * My Margins Tracker: every mark in the library by theme. A theme is chosen on the left; its books and
- * their marks are read on the right. The counts come with the library list; the marks themselves are
- * read from disk only for the books on show.
+ * My Margins Tracker: every mark in the library by theme. The chosen theme's books and their marks are
+ * the main column, with the themes listed beside it. The counts come with the library list; the marks
+ * themselves are read from disk only for the books on show.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -83,15 +83,6 @@ export const TrackerScreen: React.FC<TrackerScreenProps> = ({ library, settings,
           </div>
         ) : (
           <div className="tracker">
-            <nav className="tracker-list" aria-label="Themes">
-              {themes.map((t, i) => pick(t.id, t.name, <ThemeFlag color={t.color} cut={i} />))}
-              <hr />
-              {pick(null, 'Terminologies', <ThemeFlag color={settings.terminologyColor} cut="term" />)}
-              <button type="button" className="btn small mt-3 ml-2.5" onClick={goToThemeSettings}>
-                Edit themes
-              </button>
-            </nav>
-
             <section aria-labelledby="tracker-theme">
               <h2 id="tracker-theme" className="title-hand">
                 {chosen === null ? 'Terminologies' : theme.name}
@@ -118,6 +109,15 @@ export const TrackerScreen: React.FC<TrackerScreenProps> = ({ library, settings,
                 />
               ))}
             </section>
+
+            <nav className="tracker-list" aria-label="Themes">
+              {themes.map((t, i) => pick(t.id, t.name, <ThemeFlag color={t.color} cut={i} />))}
+              <hr />
+              {pick(null, 'Terminologies', <ThemeFlag color={settings.terminologyColor} cut="term" />)}
+              <button type="button" className="btn small mt-3 ml-2.5" onClick={goToThemeSettings}>
+                Edit themes
+              </button>
+            </nav>
           </div>
         )}
       </div>

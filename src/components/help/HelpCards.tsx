@@ -126,6 +126,10 @@ export const HelpCards: React.FC = () => {
   const still = useReduced();
   return (
     <div className="hc">
+      <div className="hc-main">
+        <Cards key={String(still)} still={still} />
+        <Shortcuts />
+      </div>
       <nav className="hc-index" aria-label="Help topics">
         {/* First, so it is in sight however short the window is. */}
         <button type="button" onClick={() => scrollTo('help-shortcuts')}>
@@ -138,10 +142,6 @@ export const HelpCards: React.FC = () => {
           </button>
         ))}
       </nav>
-      <div className="hc-main">
-        <Cards key={String(still)} still={still} />
-        <Shortcuts />
-      </div>
     </div>
   );
 };

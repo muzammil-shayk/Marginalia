@@ -1768,8 +1768,7 @@ main[data-annotation-surface] ::selection {
     color: var(--muted);
     font-size: 12.5px;
   }
-  .set-row .field,
-  .set-row .pick {
+  .set-row :is(.field, .pick, input[type='range']) {
     width: 260px;
   }
   .set-row .pick select {
@@ -1867,35 +1866,35 @@ main[data-annotation-surface] ::selection {
     margin-inline: auto;
     container-type: inline-size;
   }
-  /* Low enough that a sound's picker and its Try button stay on one line at the smallest window. */
-  .set-page .set-row > :first-child {
-    flex-basis: 200px;
-  }
-  /* Settings: section names in a left column when there is room, else one narrower centred column. */
-  @container (max-width: 879.98px) {
+  /* Settings: two columns of whole sections when there is room, else one narrower centred column. */
+  @container (max-width: 899.98px) {
     .set-page > * {
       max-width: 760px;
       margin-inline: auto;
     }
   }
-  @container (min-width: 880px) {
-    .set-page .set-section {
+  @container (min-width: 900px) {
+    .set-cols {
       display: grid;
-      grid-template-columns: 264px minmax(0, 1fr);
-      column-gap: 48px;
-      align-content: start;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: 56px;
     }
-    .set-page .set-section > h2 {
-      grid-column: 1;
-      grid-row: 1 / span 20;
-      align-self: start;
+    .set-cols > div > :first-child {
+      padding-top: 0;
+      border-top: 0;
     }
-    .set-page .set-section > :not(h2) {
-      grid-column: 2;
+    .set-cols .set-row :is(.field, .pick, input[type='range']) {
+      width: 208px;
     }
-    .set-page .set-section > button {
-      justify-self: start;
-    }
+  }
+  /* "Edit themes" on the tracker scrolls here: the name stops clear of the window's top edge. */
+  .set-page .set-section {
+    scroll-margin-top: 32px;
+  }
+  /* Low enough that a sound's picker and its Try button stay on one line in the narrowest column. */
+  .set-page .set-row > :first-child {
+    flex-basis: 110px;
   }
   /* Add Document: the file and paste column, with class pack and Recent beside it. */
   @container (min-width: 820px) {
@@ -2557,15 +2556,13 @@ main[data-annotation-surface] ::selection {
   }
 }
 
-/* ── My Margins Tracker ── themes on the left, the chosen theme's marks on the right. */
+/* ── My Margins Tracker ── the chosen theme's marks, with the themes beside them; in a narrow window the themes come first. */
 @layer components {
   .tracker {
     display: grid;
-    grid-template-columns: 252px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
-    gap: 36px;
-    padding-top: 16px;
-    border-top: 1px solid var(--line);
+    gap: 48px;
   }
   .tracker-list {
     position: sticky;
@@ -2672,14 +2669,24 @@ main[data-annotation-surface] ::selection {
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
-  @media (max-width: 767px) {
+  @container (max-width: 819.98px) {
     .tracker {
       grid-template-columns: minmax(0, 1fr);
       gap: 24px;
+      /* Tab and screen readers follow `order`, so the themes also come first there. */
+      reading-flow: grid-order;
     }
     .tracker-list {
+      order: -1;
       position: static;
       max-height: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      justify-items: start;
+      column-gap: 16px;
+    }
+    .tracker-list hr {
+      display: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {
