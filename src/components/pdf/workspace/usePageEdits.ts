@@ -23,7 +23,7 @@ export interface UsePageEditsDeps {
   saver: DebouncedSaver<Annotation[]>;
   marks: Pick<WorkspaceMarks, 'pageOpBusyRef' | 'resetAnnotations'>;
   view: Pick<WorkspaceView, 'currentPage' | 'pageCount' | 'pdf'>;
-  status: Pick<WorkspaceStatus, 'setFailure' | 'setFileVersion'>;
+  status: Pick<WorkspaceStatus, 'isLoaded' | 'setFailure' | 'setFileVersion'>;
 }
 
 export function usePageEdits(deps: UsePageEditsDeps) {
@@ -31,7 +31,7 @@ export function usePageEdits(deps: UsePageEditsDeps) {
   const { holdStill, isHome, landOn } = deps.nav;
   const { pageOpBusyRef, resetAnnotations } = deps.marks;
   const { currentPage, pageCount, pdf } = deps.view;
-  const { setFailure, setFileVersion } = deps.status;
+  const { isLoaded, setFailure, setFileVersion } = deps.status;
 
   // ── Insert page ──
   const [insertPageMenuOpen, setInsertPageMenuOpen] = useState(false);
@@ -71,10 +71,15 @@ export function usePageEdits(deps: UsePageEditsDeps) {
       // (not commits) the re-read marks: Undo must not put old page numbers onto the changed PDF.
       const outcome = await runPageOperation({
         saver,
+        loaded: isLoaded,
         operate: () => insertPage(docId, insertPlacement, insertHeight, currentPage),
         reload: reloadMarks,
         reset: resetAnnotations
       });
+      if (outcome.status === 'unread') {
+        setFailure('The marks of this document are not loaded yet, so the page was not added. Try again in a moment.');
+        return;
+      }
       if (outcome.status === 'unsaved') {
         setFailure('Your latest marks could not be saved, so the page was not added. Try again once the Saved tick returns.');
         return;
@@ -91,7 +96,7 @@ export function usePageEdits(deps: UsePageEditsDeps) {
       pageOpBusyRef.current = false;
       setIsInsertingPage(false);
     }
-  }, [docId, insertPlacement, insertHeight, currentPage, jumpInto, resetAnnotations, saver, reloadMarks]);
+  }, [docId, insertPlacement, insertHeight, currentPage, isLoaded, jumpInto, resetAnnotations, saver, reloadMarks]);
 
   /** Guards against a double-fire while a delete is in flight — the corner button's own inline
    *  confirm (see PdfPage.tsx) is the only confirmation now; there is no modal step above it. */
@@ -106,10 +111,15 @@ export function usePageEdits(deps: UsePageEditsDeps) {
         // See `handleInsertPage`.
         const outcome = await runPageOperation({
           saver,
+          loaded: isLoaded,
           operate: () => deletePage(docId, pageNumber),
           reload: reloadMarks,
           reset: resetAnnotations
         });
+        if (outcome.status === 'unread') {
+          setFailure(`The marks of this document are not loaded yet, so page ${pageNumber} was not deleted. Try again in a moment.`);
+          return;
+        }
         if (outcome.status === 'unsaved') {
           setFailure(`Your latest marks could not be saved, so page ${pageNumber} was not deleted. Try again once the Saved tick returns.`);
           return;
@@ -127,7 +137,7 @@ export function usePageEdits(deps: UsePageEditsDeps) {
         setIsDeletingPage(false);
       }
     },
-    [docId, isDeletingPage, jumpInto, resetAnnotations, saver, reloadMarks]
+    [docId, isDeletingPage, isLoaded, jumpInto, resetAnnotations, saver, reloadMarks]
   );
 
   return { handleDeletePage, handleInsertPage, insertHeight, insertPageMenuOpen, insertPlacement, isDeletingPage, isInsertingPage, setInsertHeight, setInsertPageMenuOpen, setInsertPlacement };

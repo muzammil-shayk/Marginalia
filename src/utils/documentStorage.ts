@@ -590,7 +590,8 @@ export interface DesktopBridge {
   resetStorageDir(): Promise<StorageChangeResult>;
   getAppInfo(): Promise<AppInfo>;
   checkForUpdates(): Promise<void>;
-  quitAndInstallUpdate(): Promise<void>;
+  /** False when the reader kept the app open because marks are not saved. */
+  quitAndInstallUpdate(): Promise<boolean>;
   getAutoUpdatePreference(): Promise<boolean>;
   setAutoUpdatePreference(enabled: boolean): Promise<void>;
   onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;

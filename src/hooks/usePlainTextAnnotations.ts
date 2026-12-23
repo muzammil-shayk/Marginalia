@@ -18,7 +18,7 @@ import { checkpointMarkBackup, fetchAnnotations, saveAnnotations, type Annotatio
 import type { ParagraphRange } from '../utils/textFormatting';
 import type { NewTextMark, TextMark, TextMarkPatch } from '../utils/textMarks';
 import { createTextAnnotationSession, TextAnnotationSession, TextAnnotationState } from './textAnnotationSession';
-import { finishLastVisit, leaveDocument, registerUnloadFlush, reportMarksUnsaved } from './unloadFlush';
+import { leaveDocument, registerMarksSaver, reportMarksUnsaved, takeKept } from './unloadFlush';
 import type { DebouncedSaver } from './debouncedSaver';
 
 const SAVE_DEBOUNCE_MS = 700;
@@ -28,8 +28,30 @@ const SAVE_DEBOUNCE_MS = 700;
  * workspace). `leave` keeps an edit that could not be written (`leaveDocument`).
  */
 export async function closeTextSession(session: TextAnnotationSession, checkpoint?: () => Promise<boolean>, leave?: () => Promise<boolean>): Promise<void> {
-  const disposed = session.dispose();
-  if ((await (leave ? leave() : disposed)) && checkpoint) await checkpoint();
+  if ((await session.dispose(leave)) && checkpoint) await checkpoint();
+}
+
+/** One visit to a stored text: its session, saved and flushed like the PDF workspace's marks, and how it ends. */
+export function visitText(docId: string) {
+  let open = true;
+  const session = createTextAnnotationSession({
+    load: async () => (await takeKept(docId, session.saver, () => open)) ?? fetchAnnotations(docId),
+    save: (entries) => saveAnnotations(docId, entries),
+    // This reader has no Saved tick: the app says it. On closing, `leaveDocument` does.
+    onResult: (ok) => {
+      if (!ok && open) reportMarksUnsaved();
+    },
+    delayMs: SAVE_DEBOUNCE_MS
+  });
+  const unregister = registerMarksSaver(docId, session.saver);
+  return {
+    session,
+    /** Writes a still-pending edit, so navigating away never loses it, then backs up the visit. */
+    leave: () => {
+      open = false;
+      return closeTextSession(session, () => checkpointMarkBackup(docId), () => leaveDocument(docId, session.saver, unregister));
+    }
+  };
 }
 
 export interface PlainTextAnnotations extends TextAnnotationState {
@@ -80,37 +102,21 @@ export function usePlainTextAnnotations(
 
   useEffect(() => {
     if (!key) return;
-    const session = docId
-      ? createTextAnnotationSession({
-          load: async () => ((await finishLastVisit(docId)) ? fetchAnnotations(docId) : null),
-          save: (entries) => saveAnnotations(docId, entries),
-          // This reader has no Saved tick: the app says it.
-          onResult: (ok) => {
-            if (!ok) reportMarksUnsaved();
-          },
-          delayMs: SAVE_DEBOUNCE_MS
-        })
-      : createTextAnnotationSession({
-          load: async () => ({ annotations: memoryStore.get(key) ?? seed?.() ?? [] }),
-          save: async (entries) => {
-            memoryStore.set(key, entries);
-            return true;
-          },
-          delayMs: 0
-        });
+    const inMemory = () => {
+      const session = createTextAnnotationSession({
+        load: async () => ({ annotations: memoryStore.get(key) ?? seed?.() ?? [] }),
+        save: async (entries) => {
+          memoryStore.set(key, entries);
+          return true;
+        },
+        delayMs: 0
+      });
+      return { session, leave: () => closeTextSession(session) };
+    };
+    const { session, leave } = docId ? visitText(docId) : inMemory();
     setEntry({ key, session });
     void session.load();
-    const unregister = docId
-      ? registerUnloadFlush(session.saver, (entries) => ({
-          url: `/api/documents/${docId}/annotations`,
-          body: JSON.stringify({ annotations: entries })
-        }))
-      : noop;
-    return () => {
-      // Writes a still-pending edit, so navigating away never loses it, then backs up the visit.
-      if (docId) void closeTextSession(session, () => checkpointMarkBackup(docId), () => leaveDocument(docId, session.saver, unregister));
-      else void closeTextSession(session);
-    };
+    return () => void leave();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

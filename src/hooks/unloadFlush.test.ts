@@ -146,35 +146,64 @@ function book(t: TestContext, id: string) {
       delayMs: 60_000
     });
     t.after(() => saver.cancel());
-    return { saver, unregister: registerUnloadFlush(saver, toRequest(id)) };
+    return { saver, unregister: flush.registerMarksSaver(id, saver) };
   };
-  return { disk, visit };
+  /** Closing the book with a mark the disk refuses. */
+  const closeUnsaved = async (marks: string) => {
+    const { saver, unregister } = visit();
+    saver.schedule(marks);
+    disk.refuses = true;
+    assert.equal(await flush.leaveDocument(id, saver, unregister), false);
+  };
+  /** Opening it again: that visit's saver, and the marks it starts from (null: those on disk). */
+  const reopen = async (open = () => true) => {
+    const next = visit();
+    return { ...next, kept: await flush.takeKept(id, next.saver, open) };
+  };
+  return { disk, visit, closeUnsaved, reopen };
 }
 
 test('marks that could not be saved on closing the book are kept: the quit saves them', async (t) => {
-  const { disk, visit } = book(t, 'closed-1');
-  const { saver, unregister } = visit();
-  saver.schedule('new mark');
-  disk.refuses = true;
-  assert.equal(await flush.leaveDocument('closed-1', saver, unregister), false);
+  const { disk, closeUnsaved } = book(t, 'closed-1');
+  await closeUnsaved('new mark');
   assert.equal(await flushAllPending(), false);
   disk.refuses = false;
   assert.equal(await flushAllPending(), true);
   assert.equal(disk.marks, 'new mark');
 });
 
-test('opening the book again first saves the marks its last visit left, and says when it cannot', async (t) => {
-  const { disk, visit } = book(t, 'closed-2');
-  const first = visit();
-  first.saver.schedule('new mark');
-  disk.refuses = true;
-  await flush.leaveDocument('closed-2', first.saver, first.unregister);
-  assert.equal(await flush.finishLastVisit('closed-2'), false);
-  // That visit read nothing, so closing it has nothing to save. It must not forget the first one's marks.
-  const second = visit();
-  await flush.leaveDocument('closed-2', second.saver, second.unregister);
+test('a book opened again starts from the disk once the marks its last visit left are saved', async (t) => {
+  const { disk, closeUnsaved, reopen } = book(t, 'closed-2');
+  await closeUnsaved('new mark');
   disk.refuses = false;
-  assert.equal(await flush.finishLastVisit('closed-2'), true);
+  const { saver, kept } = await reopen();
+  assert.deepEqual([kept, saver.pending(), disk.marks], [null, null, 'new mark']);
+  assert.equal((await reopen()).kept, null);
+});
+
+test('while they still cannot be saved it starts from those marks, and its own save writes them with what is added', async (t) => {
+  const { disk, closeUnsaved, reopen } = book(t, 'closed-6');
+  await closeUnsaved('mark 1');
+  const { saver, kept } = await reopen();
+  assert.deepEqual([kept, saver.pending()], [{ annotations: 'mark 1' }, { value: 'mark 1' }]);
+  saver.schedule('marks 1 and 2');
+  disk.refuses = false;
+  assert.equal(await flushAllPending(), true);
+  assert.equal(disk.marks, 'marks 1 and 2', 'the set of the visit before is no longer in line to be written after it');
+});
+
+test('a book closed again before it was given the kept marks leaves them in line', async (t) => {
+  const { disk, closeUnsaved, reopen } = book(t, 'closed-7');
+  await closeUnsaved('new mark');
+  let open = true;
+  const opening = reopen(() => open);
+  open = false;
+  const { saver, unregister, kept } = await opening;
+  await flush.leaveDocument('closed-7', saver, unregister);
+  assert.deepEqual([kept, saver.pending()], [null, null]);
+  assert.deepEqual((await reopen()).kept, { annotations: 'new mark' });
+  disk.refuses = false;
+  assert.equal(await flushAllPending(), true);
   assert.equal(disk.marks, 'new mark');
 });
 
@@ -183,27 +212,43 @@ test('opening the book again waits for a save of its last visit that is still un
   t.after(() => land(true)); // a failure here must not leave the later flushes waiting
   const saver = createDebouncedSaver<string>({ save: () => new Promise((resolve) => (land = resolve)), delayMs: 60_000 });
   saver.schedule('new mark');
-  void flush.leaveDocument('closed-3', saver, registerUnloadFlush(saver, toRequest('closed-3')));
+  void flush.leaveDocument('closed-3', saver, flush.registerMarksSaver('closed-3', saver));
+  const next = createDebouncedSaver<string>({ save: async () => true, delayMs: 60_000 });
   let opened = false;
-  const opening = flush.finishLastVisit('closed-3').then((ok) => (opened = ok));
+  const opening = flush.takeKept('closed-3', next, () => true).then((kept) => ((opened = true), kept));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(opened, false);
   land(true);
-  assert.equal(await opening, true);
-  assert.equal(await flush.finishLastVisit('never-opened'), true);
+  assert.equal(await opening, null);
+});
+
+test('a book opened while a quit is trying its kept marks again waits for that try, and still gets them', async (t) => {
+  const tries: ((ok: boolean) => void)[] = [];
+  const save = async () => tries.length < 3 && new Promise<boolean>((resolve) => tries.push(resolve));
+  const saver = createDebouncedSaver<string>({ save, delayMs: 60_000 });
+  const next = createDebouncedSaver<string>({ save: async () => true, delayMs: 60_000 });
+  t.after(() => next.cancel());
+  const settle = () => new Promise((r) => setImmediate(r));
+  saver.schedule('new mark');
+  void flush.leaveDocument('closed-9', saver, flush.registerMarksSaver('closed-9', saver));
+  tries[0](false);
+  await settle();
+  const opening = flush.takeKept('closed-9', next, () => true);
+  const quit = flushAllPending();
+  tries[1](false);
+  await settle();
+  tries[2](false);
+  assert.deepEqual([await quit, await opening], [false, { annotations: 'new mark' }]);
 });
 
 test('the reader is told once when closing a book could not save its marks, and not when it could', async (t) => {
-  const { disk, visit } = book(t, 'closed-4');
+  const { disk, visit, closeUnsaved, reopen } = book(t, 'closed-4');
   let told = 0;
   t.after(flush.onMarksUnsaved(() => told++));
-  const { saver, unregister } = visit();
-  saver.schedule('new mark');
-  disk.refuses = true;
-  await flush.leaveDocument('closed-4', saver, unregister);
+  await closeUnsaved('new mark');
   assert.equal(told, 1);
   disk.refuses = false;
-  await flush.finishLastVisit('closed-4');
+  await reopen();
   const next = visit();
   next.saver.schedule('newer mark');
   await flush.leaveDocument('closed-4', next.saver, next.unregister);
@@ -211,14 +256,52 @@ test('the reader is told once when closing a book could not save its marks, and 
 });
 
 test('marks a page change left with old page numbers (a paused save) are not kept after closing', async (t) => {
-  const { disk, visit } = book(t, 'closed-5');
+  const { disk, visit, reopen } = book(t, 'closed-5');
   const { saver, unregister } = visit();
   saver.pause();
   saver.schedule('old page numbers');
   await flush.leaveDocument('closed-5', saver, unregister);
-  assert.equal(await flush.finishLastVisit('closed-5'), true);
+  assert.equal((await reopen()).kept, null);
   assert.equal(await flushAllPending(), true);
   assert.equal(disk.marks, 'old');
+});
+
+test('the marks of a deleted book are dropped, kept or still open, and nobody is told they could not be saved', async (t) => {
+  const [closed, open, other] = ['closed-8', 'open-8', 'other-8'].map((id) => book(t, id));
+  await closed.closeUnsaved('kept');
+  await other.closeUnsaved('of another book');
+  const { saver, unregister } = open.visit();
+  saver.schedule('just made');
+  open.disk.refuses = true;
+  let told = 0;
+  t.after(flush.onMarksUnsaved(() => told++));
+
+  flush.forgetMarks('closed-8');
+  flush.forgetMarks('open-8');
+  assert.equal(await flush.leaveDocument('open-8', saver, unregister), true);
+  assert.deepEqual([(await closed.reopen()).kept, (await open.reopen()).kept, told], [null, null, 0]);
+  assert.equal(await flush.flushForExit(), false, 'the other book still waits');
+  other.disk.refuses = false;
+  assert.equal(await flush.flushForExit(), true);
+  assert.deepEqual([closed.disk.marks, open.disk.marks, other.disk.marks], ['old', 'old', 'of another book']);
+});
+
+test('the answer to a quit is about marks only: everything is tried, a reading position or setting that fails asks nothing', async (t) => {
+  const { disk, visit } = book(t, 'quit-1');
+  let tried = 0;
+  const place = createDebouncedSaver({ save: async (_: string) => (tried++, false), delayMs: 60_000 });
+  t.after(registerUnloadFlush(place, toRequest('quit-1')));
+  t.after(() => place.cancel());
+  const { saver, unregister } = visit();
+  t.after(unregister);
+  place.schedule('page 3');
+  assert.equal(await flush.flushForExit(), true);
+  assert.equal(tried, 1);
+  saver.schedule('new mark');
+  disk.refuses = true;
+  assert.equal(await flush.flushForExit(), false);
+  disk.refuses = false;
+  assert.equal(await flush.flushForExit(), true);
 });
 
 // Settings: registered like the mark savers, under every hold of a library switch.

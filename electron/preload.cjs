@@ -25,7 +25,7 @@ contextBridge.exposeInMainWorld('marginaliaDesktop', {
   // ── Auto-update ─────────────────────────────────────────────────────────
   /** Asks the main process to check now, regardless of the background schedule. */
   checkForUpdates: () => ipcRenderer.invoke('marginalia:updater-check'),
-  /** Installs an already-downloaded update and relaunches the app. */
+  /** Installs an already-downloaded update and relaunches the app. False: the reader kept it open, marks being unsaved. */
   quitAndInstallUpdate: () => ipcRenderer.invoke('marginalia:updater-quit-and-install'),
   /** Whether background checks are turned on. */
   getAutoUpdatePreference: () => ipcRenderer.invoke('marginalia:updater-get-preference'),
@@ -77,7 +77,8 @@ contextBridge.exposeInMainWorld('marginaliaDesktop', {
 
   /**
    * Registers the renderer's "save everything pending now" handler. Main calls it before a window
-   * closes or the app quits (see electron/flushOnExit.cjs) and waits up to 3 s for the answer.
+   * closes or the app quits (see electron/flushOnExit.cjs) and waits up to 3 s for the answer:
+   * false (marks are still unsaved) makes it ask the reader before closing.
    * Returns an unsubscribe function.
    */
   onFlushPendingSaves: (handler) => {
@@ -88,6 +89,7 @@ contextBridge.exposeInMainWorld('marginaliaDesktop', {
         .then((ok) => ipcRenderer.send('marginalia:flush-pending-saves-done', requestId, ok));
     };
     ipcRenderer.on('marginalia:flush-pending-saves', listener);
+    ipcRenderer.send('marginalia:flush-ready');
     return () => ipcRenderer.removeListener('marginalia:flush-pending-saves', listener);
   }
 });

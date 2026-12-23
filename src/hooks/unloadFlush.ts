@@ -10,7 +10,7 @@
  * effort keepalive). Electron's main process also ignores renderer unload cancels altogether
  * (`will-prevent-unload` in main.cjs) and flushes over IPC before closing instead.
  *
- * `flushAllPending` is also what a main-process "flush before quit" request should await.
+ * `flushForExit` answers the main process's "flush before quit" request.
  */
 
 import { DebouncedSaver } from './debouncedSaver';
@@ -25,6 +25,8 @@ interface Entry {
   toRequest: (value: unknown) => UnloadRequest;
   /** Sent after everything else, so that it never takes the room a mark save needs. */
   last: boolean;
+  /** The document whose marks these are; undefined for settings and reading positions. */
+  marksOf?: string;
 }
 
 /** Under Chromium's 64 KiB keepalive cap, with room for headers. */
@@ -42,13 +44,18 @@ const bytesOf = (body: string) => new TextEncoder().encode(body).length;
 export function registerUnloadFlush<T>(
   saver: DebouncedSaver<T>,
   toRequest: (value: T) => UnloadRequest,
-  { last = false }: { last?: boolean } = {}
+  { last = false, marksOf }: { last?: boolean; marksOf?: string } = {}
 ): () => void {
-  const entry = { saver, toRequest, last } as unknown as Entry;
+  const entry = { saver, toRequest, last, marksOf } as unknown as Entry;
   entries.add(entry);
   return () => {
     entries.delete(entry);
   };
+}
+
+export function registerMarksSaver<T>(docId: string, saver: DebouncedSaver<T>): () => void {
+  const toRequest = (annotations: T) => ({ url: `/api/documents/${docId}/annotations`, body: JSON.stringify({ annotations }) });
+  return registerUnloadFlush(saver, toRequest, { marksOf: docId });
 }
 
 const settingsRequest = (settings: unknown): UnloadRequest => ({ url: '/api/settings', body: JSON.stringify({ settings }) });
@@ -64,17 +71,23 @@ export function scheduleSettings<S>(saver: DebouncedSaver<S>, settings: S, read:
   if (bytesOf(settingsRequest(settings).body) > SETTINGS_WAIT_BYTES) void saver.flush();
 }
 
+const flushEach = () => Promise.all([...entries].map(async (e) => ({ ...e, saved: await e.saver.flush() })));
+
 export async function flushAllPending(): Promise<boolean> {
-  const results = await Promise.all([...entries].map((e) => e.saver.flush()));
-  return results.every(Boolean);
+  return (await flushEach()).every((e) => e.saved);
+}
+
+/** Saves everything pending; false when marks remain unsaved, for which the main process asks before it closes. */
+export async function flushForExit(): Promise<boolean> {
+  return (await flushEach()).every((e) => e.saved || !e.marksOf);
 }
 
 /** For the reader, when marks could not be saved where no Saved tick shows it. */
 export const MARKS_UNSAVED_NOTICE =
   'Your latest marks could not be saved to disk. Marginalia keeps them while it stays open, and tries again when you open that document again or change a mark in it.';
 
-/** Closed documents whose last marks are not saved yet: how to try again. */
-const left = new Map<string, () => Promise<boolean>>();
+/** Closed documents whose last marks are not saved yet. Those are the newest there are of that document. */
+const left = new Map<string, { saver: DebouncedSaver<unknown>; unregister: () => void }>();
 let tellUnsaved = () => {};
 
 /** `tell` runs each time the reader must hear `MARKS_UNSAVED_NOTICE`. */
@@ -89,7 +102,7 @@ export const reportMarksUnsaved = () => tellUnsaved();
 
 /**
  * Closing a document: saves its marks if any wait. While that fails they stay registered, for the
- * flush on quit, and `finishLastVisit` must save them before the document is read again.
+ * flush on quit, and `takeKept` gives them to the next visit.
  */
 export async function leaveDocument<T>(docId: string, saver: DebouncedSaver<T>, unregister: () => void): Promise<boolean> {
   // Paused: marks with page numbers from before a page change, which must never be written.
@@ -97,21 +110,49 @@ export async function leaveDocument<T>(docId: string, saver: DebouncedSaver<T>, 
     unregister();
     return false;
   }
-  const finish = async () => {
-    if (!(await saver.flush())) return false;
-    unregister();
-    if (left.get(docId) === finish) left.delete(docId);
-    return true;
-  };
-  // One already there kept this visit from reading the marks, so this one has none to save.
-  if (!left.has(docId)) left.set(docId, finish);
-  const saved = await finish();
-  if (!saved) reportMarksUnsaved();
+  const visit = { saver: saver as DebouncedSaver<unknown>, unregister };
+  // One already there: this visit closed before it was given those marks, so it has none to save.
+  if (!left.has(docId)) left.set(docId, visit);
+  const saved = await saver.flush();
+  if (saved) unregister();
+  // Not there any more: the document was deleted meanwhile.
+  if (left.get(docId) === visit) {
+    if (saved) left.delete(docId);
+    else reportMarksUnsaved();
+  }
   return saved;
 }
 
-/** Before a document's marks are read: true once its last visit has nothing left to save. */
-export const finishLastVisit = (docId: string): Promise<boolean> => left.get(docId)?.() ?? Promise.resolve(true);
+/**
+ * Before a document's marks are read. Its last visit's marks are tried once more; while they still
+ * cannot be saved they are what this visit starts from, instead of the older ones on disk: they move
+ * to `into`, so that only one saver writes this document. Null when the disk has the newest marks.
+ * `open`: whether this visit still is; if not, the marks stay in line for the next one.
+ */
+export async function takeKept<T>(docId: string, into: DebouncedSaver<T>, open: () => boolean): Promise<{ annotations: T } | null> {
+  for (let kept = left.get(docId); kept; kept = left.get(docId)) {
+    const saved = await kept.saver.flush();
+    const marks = kept.saver.pending() as { value: T } | null;
+    if (!saved && !open()) return null;
+    if (!saved && !marks) continue; // Another flush (a quit) is trying them again.
+    left.delete(docId);
+    kept.unregister();
+    if (!marks) return null;
+    kept.saver.cancel();
+    into.schedule(marks.value);
+    return { annotations: marks.value };
+  }
+  return null;
+}
+
+/** For a deleted document: its marks have nowhere to go, whether it is still open or was closed. */
+export function forgetMarks(docId: string): void {
+  for (const entry of entries) {
+    if (entry.marksOf === docId) entry.saver.cancel();
+  }
+  left.get(docId)?.unregister();
+  left.delete(docId);
+}
 
 /** Drops what is pending: it belongs to a library that is no longer open. */
 export function cancelAllPending(): void {

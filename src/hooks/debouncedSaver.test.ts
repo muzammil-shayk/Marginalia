@@ -6,7 +6,7 @@
  * renumbering), and nothing pending may be lost to that operation either.
  */
 
-import { test, mock } from 'node:test';
+import { test, mock, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDebouncedSaver, gateWhileBusy, runPageOperation } from './debouncedSaver';
 
@@ -111,6 +111,59 @@ test('flushes that wait behind a failing save never report a save that did not h
   assert.deepEqual(saver.pending(), { value: 'marks-v1' });
 });
 
+/** Two marks 900 ms apart while the first save is stuck: its timer fires with that save still running. */
+async function markDuringASave(t: TestContext) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const saves: { value: string; end: (ok: boolean) => Promise<unknown> }[] = [];
+  let [running, most] = [0, 0];
+  const saver = createDebouncedSaver<string>({
+    save: (value) => {
+      most = Math.max(most, ++running);
+      return new Promise<boolean>((resolve) => saves.push({ value, end: (ok) => (running--, resolve(ok), tick()) }));
+    },
+    delayMs: 700
+  });
+  saver.schedule('mark 1');
+  mock.timers.tick(700);
+  saver.schedule('marks 1 and 2');
+  mock.timers.tick(700);
+  await tick();
+  return { saver, saves, tried: () => saves.map((s) => s.value), most: () => most };
+}
+
+test('a save due while another runs waits for it; when that one fails, the newer marks are the ones written', async (t) => {
+  const { saver, saves, tried, most } = await markDuringASave(t);
+  assert.deepEqual(tried(), ['mark 1']);
+  await saves[0].end(false);
+  await saves[1].end(true);
+  assert.deepEqual([tried(), most(), saver.pending()], [['mark 1', 'marks 1 and 2'], 1, null]);
+});
+
+test('when both the running save and the one after it fail, the newer marks are the ones kept', async (t) => {
+  const { saver, saves, tried, most } = await markDuringASave(t);
+  await saves[0].end(false);
+  await saves[1].end(false);
+  assert.deepEqual([tried(), most(), saver.pending()], [['mark 1', 'marks 1 and 2'], 1, { value: 'marks 1 and 2' }]);
+});
+
+test('everyone who waits behind a running save shares one more try, so a quit is not kept waiting for several', async (t) => {
+  const { saver, saves, tried } = await markDuringASave(t);
+  const quits = Promise.all([saver.flush(), saver.flush()]);
+  await saves[0].end(false);
+  await saves[1].end(false);
+  assert.deepEqual(await Promise.race([quits, tick()]), [false, false]);
+  assert.deepEqual(tried(), ['mark 1', 'marks 1 and 2']);
+});
+
+test('a value cancelled while it is being written does not come back when that write fails', async (t) => {
+  const { saver, saves } = await markDuringASave(t);
+  saver.cancel();
+  await saves[0].end(false);
+  assert.equal(saver.pending(), null);
+  assert.equal(await saver.flush(), true);
+});
+
 test('pending marks are saved before the page operation runs', async () => {
   const log: string[] = [];
   const saver = createDebouncedSaver({
@@ -123,6 +176,7 @@ test('pending marks are saved before the page operation runs', async () => {
   saver.schedule('new mark on page 3');
   const outcome = await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => {
       log.push('insert page');
       return { insertedPages: [2] };
@@ -140,6 +194,7 @@ test('the page operation does not run when the pending marks cannot be saved', a
   saver.schedule('unsaved mark');
   const outcome = await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => {
       operated = true;
       return {};
@@ -156,6 +211,7 @@ test('after a page operation the re-read marks reset the history (no undo across
   const saver = createDebouncedSaver<string>({ save: async () => true, delayMs: 700 });
   const outcome = await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => ({ pageCount: 4 }),
     reload: async () => 'renumbered marks',
     reset: (m: string) => resets.push(m)
@@ -164,11 +220,24 @@ test('after a page operation the re-read marks reset the history (no undo across
   assert.deepEqual(outcome, { status: 'done', result: { pageCount: 4 }, reloaded: true });
 });
 
+test('no page operation, restore or import runs before the marks were loaded: it would work on marks nobody has seen', async () => {
+  let operated = false;
+  const outcome = await runPageOperation({
+    saver: createDebouncedSaver<string>({ save: async () => true, delayMs: 700 }),
+    loaded: false,
+    operate: async () => (operated = true),
+    reload: async () => 'marks',
+    reset: () => {}
+  });
+  assert.deepEqual([outcome, operated], [{ status: 'unread' }, false]);
+});
+
 test('an edit made during the page operation is never written with the old page numbers', async () => {
   const { writes, save } = recorder();
   const saver = createDebouncedSaver({ save, delayMs: 700 });
   await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => {
       saver.schedule('mark drawn mid-insert');
       return {};
@@ -185,6 +254,7 @@ test('when the marks cannot be re-read after the operation, saving stays off', a
   const saver = createDebouncedSaver({ save, delayMs: 700 });
   const outcome = await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => ({}),
     reload: async () => null,
     reset: () => assert.fail('nothing to reset to')
@@ -200,6 +270,7 @@ test('a failed page operation resumes saving', async () => {
   const saver = createDebouncedSaver({ save, delayMs: 700 });
   const outcome = await runPageOperation({
     saver,
+    loaded: true,
     operate: async () => null,
     reload: async () => 'x',
     reset: () => {}
@@ -217,6 +288,7 @@ test('an edit made during a FAILED page operation is kept and saved by the norma
     const saver = createDebouncedSaver({ save, delayMs: 700 });
     const outcome = await runPageOperation({
       saver,
+      loaded: true,
       operate: async () => {
         saver.schedule('mark drawn while the insert failed');
         return null;
@@ -239,6 +311,7 @@ test('an edit made during a page operation that THROWS is kept too', async () =>
   await assert.rejects(
     runPageOperation({
       saver,
+      loaded: true,
       operate: async () => {
         saver.schedule('mark drawn before the network error');
         throw new Error('network');
@@ -269,6 +342,7 @@ test('when re-reading the marks THROWS after the operation, saving stays off', a
   await assert.rejects(
     runPageOperation({
       saver,
+      loaded: true,
       operate: async () => ({}),
       reload: async () => {
         throw new Error('network');

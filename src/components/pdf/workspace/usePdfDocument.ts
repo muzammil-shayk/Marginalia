@@ -8,7 +8,7 @@ import { getDocument } from 'pdfjs-dist';
 import { UserSettings } from '../../../types';
 import { Annotation, asPdfMarks } from '../annotationModel';
 import { createDebouncedSaver } from '../../../hooks/debouncedSaver';
-import { finishLastVisit, leaveDocument, registerUnloadFlush } from '../../../hooks/unloadFlush';
+import { leaveDocument, registerMarksSaver, takeKept } from '../../../hooks/unloadFlush';
 import {
   looksLikeAppChrome,
   quoteFromTextItems,
@@ -73,8 +73,8 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
     let cancelled = false;
     setIsLoaded(false);
     resetAnnotations([]);
-    // Marks the last visit is still saving come first: what is on disk before that is older.
-    void finishLastVisit(docId).then((saved) => (saved ? fetchAnnotations(docId) : null)).then((stored) => {
+    // Marks the last visit could not save come first: what is on disk is older.
+    void takeKept(docId, saver, () => !cancelled).then((kept) => kept ?? fetchAnnotations(docId)).then((stored) => {
       if (cancelled) return;
       if (!stored) {
         // Deliberately NOT setting `isLoaded`: that flag is what unlocks the autosave, and saving
@@ -138,10 +138,7 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
   // saved now stay registered for the quit and the next opening (`leaveDocument`).
   // Then keep a mark backup of this visit (the server skips it when nothing changed).
   useEffect(() => {
-    const unregister = registerUnloadFlush(saver, (marks) => ({
-      url: `/api/documents/${docId}/annotations`,
-      body: JSON.stringify({ annotations: marks })
-    }));
+    const unregister = registerMarksSaver(docId, saver);
     return () => void leaveDocument(docId, saver, unregister).then((ok) => ok && checkpointMarkBackup(docId));
   }, [saver, docId]);
 

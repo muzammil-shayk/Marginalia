@@ -48,6 +48,8 @@ export interface MarksArchiveOptions {
   entries: () => StoredEntry[];
   themes: Theme[];
   saver: DebouncedSaver<StoredEntry[]> | null;
+  /** Whether the document's marks have been read. */
+  loaded: boolean;
   /** Loads a set the server just wrote and resets the undo history. */
   reset: (entries: StoredEntry[]) => void;
   /** Adds themes an import brought along (saved with the settings). */
@@ -105,13 +107,14 @@ export function useMarksArchive(o: MarksArchiveOptions): MarksArchive {
 
   /** Flush, pause, write on the server, re-read, reset. */
   const replaceOnServer = useCallback(async (write: () => Promise<StoredEntry[] | null>, reread: boolean) => {
-    const { saver, reset, docId } = opts.current;
+    const { saver, loaded, reset, docId } = opts.current;
     if (!saver || !docId || busy.current) return 'failed' as const;
     busy.current = true;
     try {
       let written: StoredEntry[] | null = null;
       const outcome = await runPageOperation({
         saver,
+        loaded,
         operate: async () => (written = await write()),
         reload: async () => (reread ? ((await fetchAnnotations(docId))?.annotations ?? null) : written),
         reset: (entries) => reset(entries as StoredEntry[])
@@ -135,6 +138,7 @@ export function useMarksArchive(o: MarksArchiveOptions): MarksArchive {
       added = merged.added;
       return (await saveAnnotations(docId!, merged.annotations)) ? merged.annotations : null;
     }, true);
+    if (result === 'unread') return setStatus('The marks of this document are not loaded yet, so nothing was imported. Try again in a moment.');
     if (result === 'unsaved') return setStatus('Your latest marks could not be saved, so nothing was imported. Try again in a moment.');
     if (result === 'failed') return setStatus('Could not import these marks. Nothing was changed.');
     const newThemes = themesToAdd(opts.current.themes, parsed.themes);
@@ -148,6 +152,7 @@ export function useMarksArchive(o: MarksArchiveOptions): MarksArchive {
 
   const restore = async (backup: MarkBackup) => {
     const result = await replaceOnServer(() => restoreMarkBackup(opts.current.docId!, backup.id), false);
+    if (result === 'unread') return 'The marks of this document are not loaded yet, so nothing was restored. Try again in a moment.';
     if (result === 'unsaved') return 'Your latest marks could not be saved, so nothing was restored. Try again in a moment.';
     if (result === 'failed' || result === 'unreloaded') return 'Could not restore that backup. Your marks were left as they were.';
     setRestoreOpen(false);

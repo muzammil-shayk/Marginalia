@@ -14,7 +14,7 @@ import path from 'path';
 import type { AddressInfo } from 'net';
 import { jsonErrorHandler } from './src/services/asyncRoutes';
 import { createDebouncedSaver } from './src/hooks/debouncedSaver';
-import { finishLastVisit, flushAllPending, leaveDocument, registerUnloadFlush } from './src/hooks/unloadFlush';
+import { flushAllPending, leaveDocument, registerMarksSaver, takeKept } from './src/hooks/unloadFlush';
 import { fetchAnnotations, saveAnnotations, type Annotation } from './src/utils/documentStorage';
 
 let base = '';
@@ -446,7 +446,7 @@ async function heldBook(t: TestContext, held: () => boolean) {
   t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => realFetch(url.startsWith('/') ? base + url : url, init));
   t.mock.method(console, 'error', () => {});
   const saver = createDebouncedSaver<Annotation[]>({ save: (marks) => saveAnnotations(meta.id, marks), delayMs: 60_000 });
-  const unregister = registerUnloadFlush(saver, () => ({ url: '', body: '' }));
+  const unregister = registerMarksSaver(meta.id, saver);
   t.after(() => (saver.cancel(), unregister()));
   saver.schedule([{ id: 'old', page: 1 }, { id: 'new', page: 1 }] as never);
   const ids = async () => (await fetchAnnotations(meta.id))?.annotations.map((a) => a.id);
@@ -468,6 +468,7 @@ test('a book closed and opened again while its save waits for the held record op
   let tries = 0;
   const { id, saver, unregister, ids } = await heldBook(t, () => tries++ < 3);
   void leaveDocument(id, saver, unregister);
-  assert.equal(await finishLastVisit(id), true);
+  const next = createDebouncedSaver<Annotation[]>({ save: async () => true, delayMs: 60_000 });
+  assert.equal(await takeKept(id, next, () => true), null);
   assert.deepEqual(await ids(), ['old', 'new']);
 });

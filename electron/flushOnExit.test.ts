@@ -8,20 +8,24 @@ import { EventEmitter } from 'events';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { requestFlush, createExitGuard } = require('./flushOnExit.cjs');
+const { noteOpenPages, requestFlush, createExitGuard, createCloseQuestion } = require('./flushOnExit.cjs');
 
 /** A fake renderer: answers each flush request through a fake ipcMain, the way preload.cjs does. */
 function fakeRenderer(answer: ((id: number) => [number, boolean] | null) | null) {
   const ipcMain = new EventEmitter();
   const sent: unknown[][] = [];
   const webContents = {
+    crashed: false,
     isDestroyed: () => false,
+    isCrashed() { return this.crashed; },
     send: (channel: string, id: number) => {
       sent.push([channel, id]);
       const reply = answer?.(id);
       if (reply) setImmediate(() => ipcMain.emit('marginalia:flush-pending-saves-done', {}, ...reply));
     }
   };
+  noteOpenPages(ipcMain);
+  ipcMain.emit('marginalia:flush-ready', { sender: webContents });
   return { ipcMain, webContents, sent };
 }
 
@@ -40,10 +44,23 @@ test('requestFlush ignores answers to other requests and gives up after the time
   assert.equal(r.ipcMain.listenerCount('marginalia:flush-pending-saves-done'), 0);
 });
 
-test('requestFlush resolves false at once for a destroyed window', async () => {
+test('a window that is destroyed, crashed or never opened its page has nothing to save, and is not waited for', async () => {
   const r = fakeRenderer(null);
-  assert.equal(await requestFlush({ ...r.webContents, isDestroyed: () => true }, r.ipcMain, 3000), false);
+  const flush = (webContents: unknown) => requestFlush(webContents, r.ipcMain, 3000);
+  assert.equal(await flush(null), true);
+  assert.equal(await flush({ ...r.webContents }), true, 'its page never said it holds saves');
+  r.webContents.crashed = true;
+  assert.equal(await flush(r.webContents), true);
+  r.webContents.isDestroyed = () => true;
+  assert.equal(await flush(r.webContents), true);
   assert.equal(r.sent.length, 0);
+});
+
+test('a window that crashes while it is asked to save has nothing left to keep open for', async () => {
+  const r = fakeRenderer(null);
+  const asked = requestFlush(r.webContents, r.ipcMain, 30);
+  r.webContents.crashed = true;
+  assert.equal(await asked, true);
 });
 
 test('the exit guard holds the first close, flushes once, proceeds once, then lets closes through', async () => {
@@ -105,7 +122,7 @@ test('preload exposes onFlushPendingSaves that runs the handler and replies with
   const unsubscribe = api.onFlushPendingSaves(async () => true);
   ipcRenderer.emit('marginalia:flush-pending-saves', {}, 7);
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(ipcRenderer.sent, [['marginalia:flush-pending-saves-done', 7, true]]);
+  assert.deepEqual(ipcRenderer.sent, [['marginalia:flush-ready'], ['marginalia:flush-pending-saves-done', 7, true]]);
 
   unsubscribe();
   assert.equal(ipcRenderer.listenerCount('marginalia:flush-pending-saves'), 0);
@@ -113,7 +130,7 @@ test('preload exposes onFlushPendingSaves that runs the handler and replies with
   api.onFlushPendingSaves(async () => { throw new Error('x'); });
   ipcRenderer.emit('marginalia:flush-pending-saves', {}, 8);
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(ipcRenderer.sent[1], ['marginalia:flush-pending-saves-done', 8, false]);
+  assert.deepEqual(ipcRenderer.sent[3], ['marginalia:flush-pending-saves-done', 8, false]);
 });
 
 test('a window close that arrives after the quit-time flush passes untouched (Cmd+Q must not be cancelled)', () => {
@@ -134,6 +151,65 @@ test('a window close before any quit is still held for the flush', () => {
   const event = { prevented: false, preventDefault() { this.prevented = true; } };
   closeGuard(event, () => {});
   assert.equal(event.prevented, true);
+});
+
+// ── "Close anyway?" ──────────────────────────────────────────────────────────
+
+const pressed = () => ({ prevented: false, preventDefault() { this.prevented = true; } });
+const settle = () => new Promise((r) => setImmediate(r));
+
+test('the exit guard asks only when marks are not saved; Keep open leaves it ready for the next close', async () => {
+  let [saved, closes, asked, proceeds] = [false, false, 0, 0];
+  const guard = createExitGuard(async () => saved, undefined, async () => (asked++, closes));
+  const press = async () => {
+    const event = pressed();
+    guard(event, () => proceeds++);
+    await settle();
+    return event.prevented;
+  };
+  assert.deepEqual([await press(), asked, proceeds], [true, 1, 0], 'kept open');
+  assert.deepEqual([await press(), asked, proceeds], [true, 2, 0], 'asked again: still not saved');
+  saved = true;
+  assert.deepEqual([await press(), asked, proceeds], [true, 2, 1], 'saved by now: closes without a word');
+  assert.equal(await press(), false);
+});
+
+test('Close anyway closes', async () => {
+  let proceeds = 0;
+  const guard = createExitGuard(async () => false, undefined, async () => true);
+  guard(pressed(), () => proceeds++);
+  await settle();
+  assert.equal(proceeds, 1);
+});
+
+test('the question: Keep open is the default and Escape, one at a time, on a window the reader can see', async () => {
+  const boxes: Record<string, unknown>[] = [];
+  let answer!: (response: number) => void;
+  const dialog = { showMessageBox: (_win: unknown, box: Record<string, unknown>) => (boxes.push(box), new Promise((r) => (answer = (response) => r({ response })))) };
+  const calls: string[] = [];
+  const win = { isMinimized: () => true, restore: () => calls.push('restore'), show: () => calls.push('show') };
+  const ask = createCloseQuestion(dialog, () => win);
+
+  const both = Promise.all([ask(), ask()]);
+  assert.equal(boxes.length, 1);
+  assert.deepEqual(calls, ['restore', 'show']);
+  const { message, buttons, defaultId, cancelId } = boxes[0];
+  assert.deepEqual({ message, buttons, defaultId, cancelId }, {
+    message: 'Your latest marks are not saved. Close anyway?', buttons: ['Keep open', 'Close anyway'], defaultId: 0, cancelId: 0
+  });
+  answer(0);
+  assert.deepEqual(await both, [false, false]);
+  const next = ask();
+  answer(1);
+  assert.equal(await next, true);
+  assert.equal(boxes.length, 2);
+});
+
+test('a question that cannot be shown, or whose window is gone by then, never keeps the app open', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const dialog = { showMessageBox: () => { throw new Error('x'); } };
+  assert.equal(await createCloseQuestion(dialog, () => ({ isMinimized: () => false, show() {} }))(), true);
+  assert.equal(await createCloseQuestion(dialog, () => null)(), true);
 });
 
 // ── Mark backup checkpoint after the exit flush ───────────────────────────────

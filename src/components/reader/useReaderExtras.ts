@@ -141,6 +141,7 @@ export function useReaderExtras(deps: UseReaderExtrasDeps) {
     entries: annotations.entries,
     themes: settings.activeThemes,
     saver: annotations.saver,
+    loaded: annotations.isLoaded,
     reset: annotations.reset,
     onAddThemes: (t) => onAddThemes?.(t),
     isDark,

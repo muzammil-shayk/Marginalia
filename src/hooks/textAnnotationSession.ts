@@ -120,10 +120,10 @@ export function createTextAnnotationSession(deps: {
     /** Everything this document stores right now: other entries plus the text marks. */
     entries: (): StoredEntry[] => [...others, ...(history.present as unknown as StoredEntry[])],
 
-    /** Stops taking edits and writes anything pending. Resolves true when nothing is left unsaved. */
-    dispose() {
+    /** Stops taking edits and writes anything pending (`write`). Resolves true when nothing is left unsaved. */
+    dispose(write: () => Promise<boolean> = saver.flush) {
       disposed = true;
-      return saver.flush();
+      return write();
     },
 
     commit,

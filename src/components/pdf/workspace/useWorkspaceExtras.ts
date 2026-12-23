@@ -33,7 +33,7 @@ export interface UseWorkspaceExtrasDeps {
   marks: Pick<WorkspaceMarks, 'annotations' | 'shown' | 'resetAnnotations' | 'setAnnotations'>;
   selection: Pick<WorkspaceSelection, 'editingId' | 'setHoveredId' | 'setSelectedId'>;
   view: Pick<WorkspaceView, 'setShowNotes' | 'currentPage' | 'pdf' | 'scrollRef' | 'viewMode'>;
-  status: Pick<WorkspaceStatus, 'fileUrl' | 'setFailure' | 'setIsExporting'>;
+  status: Pick<WorkspaceStatus, 'fileUrl' | 'isLoaded' | 'setFailure' | 'setIsExporting'>;
   nav: Pick<PdfNavigation, 'turnOf' | 'goToPage' | 'handleViewModeChange' | 'landOn' | 'pageRef' | 'reduceMotion' | 'scrollAnimation' | 'yieldLanding'>;
   collapse: Pick<PdfCollapse, 'on' | 'readFrom'>;
 }
@@ -43,7 +43,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
   const { annotations, shown, resetAnnotations, setAnnotations } = deps.marks;
   const { editingId, setHoveredId, setSelectedId } = deps.selection;
   const { currentPage, pdf, scrollRef, setShowNotes, viewMode } = deps.view;
-  const { fileUrl, setFailure, setIsExporting } = deps.status;
+  const { fileUrl, isLoaded, setFailure, setIsExporting } = deps.status;
   const { turnOf, goToPage, handleViewModeChange, landOn, pageRef, reduceMotion, scrollAnimation, yieldLanding } = deps.nav;
   const { collapse } = deps;
 
@@ -351,6 +351,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     entries: () => annotationsRef.current,
     themes: settings.activeThemes,
     saver,
+    loaded: isLoaded,
     reset: (entries) => resetAnnotations(asPdfMarks(entries)),
     onAddThemes: (t) => onAddThemes?.(t),
     isDark,

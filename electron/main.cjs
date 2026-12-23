@@ -23,7 +23,7 @@ const { tryMigrateLibrary, TRASH } = require('./storage.cjs');
 const { RENDER_PARTITION, guardRenderWindow } = require('./renderGuard.cjs');
 const { writeRenderTemp } = require('./renderTemp.cjs');
 const { isSafeExternalUrl, isAppNavigation } = require('./linkPolicy.cjs');
-const { requestFlush, createExitGuard, flushThenCheckpoint } = require('./flushOnExit.cjs');
+const { noteOpenPages, requestFlush, createExitGuard, createCloseQuestion, flushThenCheckpoint } = require('./flushOnExit.cjs');
 const { aiEnabledIn, registerAiSetting } = require('./aiSetting.cjs');
 const { registerTutorialSetting } = require('./tutorialSetting.cjs');
 const { registerFeedbackSetting, countSession } = require('./feedbackSetting.cjs');
@@ -188,6 +188,15 @@ let serverPort = null;
 const FLUSH_TIMEOUT_MS = 3000;
 /** Set once the quit-time flush has finished, so window closes during the quit do not wait again. */
 let quitFlushed = false;
+/** The reader's yes to restarting for an update covers the closes and the quit that follow from it. */
+let updateAgreed = false;
+noteOpenPages(ipcMain);
+const askToClose = createCloseQuestion(dialog, () => mainWindow);
+/** Whether to close although marks are not saved. */
+const mayClose = async () => updateAgreed || quitFlushed || askToClose();
+/** Saves what is pending in `win`, then gives the time-spaced mark backups their "document closed" checkpoint. */
+const flushWindow = (win) =>
+  flushThenCheckpoint(() => requestFlush(win && win.webContents, ipcMain, FLUSH_TIMEOUT_MS), checkpointMarkBackups);
 /** The loaded server module, kept so IPC handlers can re-point the store at runtime. */
 let serverModule = null;
 
@@ -298,18 +307,14 @@ function createWindow() {
   // Pending debounced saves (marks, notes, reading position) are flushed before the window goes.
   // A quit has already flushed by the time it closes windows, so that close skips the wait.
   const win = mainWindow;
-  // Then the time-spaced mark backups get their "document closed" checkpoint.
-  const closeGuard = createExitGuard(
-    () => flushThenCheckpoint(() => requestFlush(win.webContents, ipcMain, FLUSH_TIMEOUT_MS), checkpointMarkBackups),
-    () => quitFlushed
-  );
+  const closeGuard = createExitGuard(() => flushWindow(win), () => quitFlushed, mayClose);
   win.on('close', (event) =>
     closeGuard(event, () => {
       if (!win.isDestroyed()) win.close();
     })
   );
   // The renderer may not veto a close or quit (a save that keeps failing would block it forever);
-  // pending saves were already flushed over IPC by the guard above.
+  // pending saves were already flushed over IPC by the guard above, which asks when marks are left.
   win.webContents.on('will-prevent-unload', (event) => event.preventDefault());
   mainWindow.loadURL(`http://127.0.0.1:${serverPort}`);
 
@@ -537,9 +542,10 @@ autoUpdater.on('download-progress', (progress) =>
 autoUpdater.on('update-downloaded', (info) =>
   broadcastUpdateStatus({ state: 'downloaded', version: info.version })
 );
-autoUpdater.on('error', (err) =>
-  broadcastUpdateStatus({ state: 'error', message: String((err && err.message) || err) })
-);
+autoUpdater.on('error', (err) => {
+  updateAgreed = false; // It may be the install that failed, and then the app stays open.
+  broadcastUpdateStatus({ state: 'error', message: String((err && err.message) || err) });
+});
 
 let updateCheckTimer = null;
 
@@ -569,9 +575,15 @@ ipcMain.handle('marginalia:updater-check', async () => {
   await autoUpdater.checkForUpdates().catch(() => {});
 });
 
-/** Installs a downloaded update and relaunches — the only step that ever needs a restart. */
-ipcMain.handle('marginalia:updater-quit-and-install', () => {
+/**
+ * Installs a downloaded update and relaunches — the only step that ever needs a restart. Unsaved marks
+ * are asked about first: on Windows the installer is already running when it tells the app to quit.
+ */
+ipcMain.handle('marginalia:updater-quit-and-install', async () => {
+  if (!(await flushWindow(mainWindow)) && !(await mayClose())) return false;
+  updateAgreed = true;
   autoUpdater.quitAndInstall(false, true);
+  return true;
 });
 
 /**
@@ -617,15 +629,13 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   // The first quit waits (at most FLUSH_TIMEOUT_MS) for pending saves, then quits for real.
-  const quitGuard = createExitGuard(() =>
-    flushThenCheckpoint(
-      () => requestFlush(mainWindow && mainWindow.webContents, ipcMain, FLUSH_TIMEOUT_MS),
-      checkpointMarkBackups
-    ).finally(() => {
+  const quitGuard = createExitGuard(() => flushWindow(mainWindow), undefined, mayClose);
+  app.on('before-quit', (event) =>
+    quitGuard(event, () => {
       quitFlushed = true;
+      app.quit();
     })
   );
-  app.on('before-quit', (event) => quitGuard(event, () => app.quit()));
 
   app.whenReady().then(async () => {
     try {

@@ -16,7 +16,7 @@ export interface DebouncedSaver<T> {
    * is left unsaved. A paused saver writes nothing and resolves false if something is pending.
    */
   flush(): Promise<boolean>;
-  /** Drops the pending value without writing it. */
+  /** Drops the pending value without writing it, also one whose write is under way and then fails. */
   cancel(): void;
   pause(): void;
   resume(): void;
@@ -32,7 +32,11 @@ export function createDebouncedSaver<T>(opts: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingValue: { value: T } | null = null;
   let isPaused = false;
+  /** The value being written, to go back to pending if that fails. */
+  let writing: { value: T } | null = null;
   let inFlight: Promise<boolean> | null = null;
+  /** The one try that follows `inFlight`, shared by all who wait for it. */
+  let next: Promise<boolean> | null = null;
 
   const clearTimer = () => {
     if (timer !== null) clearTimeout(timer);
@@ -41,19 +45,36 @@ export function createDebouncedSaver<T>(opts: {
 
   /** Writes the pending value. On failure it goes back to pending unless a newer value arrived. */
   const write = (): Promise<boolean> => {
-    const taken = pendingValue!;
+    clearTimer();
+    writing = pendingValue!;
     pendingValue = null;
-    const run = opts.save(taken.value).then(
+    inFlight = opts.save(writing.value).then(
       (ok) => ok,
       () => false
-    );
-    inFlight = run;
-    return run.then((ok) => {
-      if (inFlight === run) inFlight = null;
-      if (!ok && pendingValue === null) pendingValue = taken;
+    ).then((ok) => {
+      inFlight = null;
+      if (!ok && !pendingValue) pendingValue = writing;
+      writing = null;
       opts.onResult?.(ok);
       return ok;
     });
+    return inFlight;
+  };
+
+  const writePending = async () => {
+    if (!pendingValue) return true;
+    return isPaused ? false : write();
+  };
+
+  /** Never two saves at once: they could land in either order, and a failed older one replace a newer. */
+  const flush = async (): Promise<boolean> => {
+    clearTimer();
+    if (!next && !inFlight) return writePending();
+    next ??= inFlight!.then(() => {
+      next = null;
+      return writePending();
+    });
+    return next;
   };
 
   return {
@@ -65,20 +86,14 @@ export function createDebouncedSaver<T>(opts: {
         timer = null;
         // Checked here, when the timer fires, not only when it was scheduled.
         if (isPaused || !pendingValue) return;
-        void write();
+        void flush();
       }, opts.delayMs);
     },
-    async flush() {
-      clearTimer();
-      // Not once: another flush that waited too may have started the next try.
-      while (inFlight) await inFlight;
-      if (!pendingValue) return true;
-      if (isPaused) return false;
-      return write();
-    },
+    flush,
     cancel() {
       clearTimer();
       pendingValue = null;
+      writing = null;
     },
     pause() {
       isPaused = true;
@@ -93,12 +108,16 @@ export function createDebouncedSaver<T>(opts: {
 }
 
 export type PageOperationOutcome<R> =
+  | { status: 'unread' }
   | { status: 'unsaved' }
   | { status: 'failed' }
   | { status: 'done'; result: R; reloaded: boolean };
 
 /**
  * Runs a page insert/delete around the autosave.
+ *
+ * Refused while the document's marks are not loaded: the ones this window holds may still be on
+ * their way to disk (`takeKept`) and would then land over the operation's result.
  *
  * 1. Saves anything pending first; if that fails the operation does not run, so no mark is lost
  *    to the reload that follows it.
@@ -112,11 +131,14 @@ export type PageOperationOutcome<R> =
  */
 export async function runPageOperation<R, M>(deps: {
   saver: DebouncedSaver<M>;
+  /** Whether the document's marks have been read. */
+  loaded: boolean;
   operate: () => Promise<R | null>;
   reload: () => Promise<M | null>;
   reset: (marks: M) => void;
 }): Promise<PageOperationOutcome<R>> {
   const { saver } = deps;
+  if (!deps.loaded) return { status: 'unread' };
   if (!(await saver.flush())) return { status: 'unsaved' };
   saver.pause();
   let renumbered = false;

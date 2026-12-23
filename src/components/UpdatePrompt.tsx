@@ -99,7 +99,7 @@ export const UpdatePrompt: React.FC<{
   const restart = async () => {
     setInstalling(true);
     try {
-      await desktopBridge()?.quitAndInstallUpdate();
+      if ((await desktopBridge()?.quitAndInstallUpdate()) === false) setInstalling(false);
     } catch {
       setInstalling(false);
       send({ type: 'install-failed' });

@@ -45,7 +45,7 @@ import { themesToAdd } from './utils/marksExport';
 import { isTypingTarget } from './components/pdf/workspaceKeys';
 import { withoutSecrets } from './hooks/settingsCache';
 import { mergeHydratedSettings } from './hooks/settingsHydration';
-import { flushAllPending, handleBeforeUnload, MARKS_UNSAVED_NOTICE, onMarksUnsaved, registerSettingsSaver, scheduleSettings } from './hooks/unloadFlush';
+import { flushForExit, forgetMarks, handleBeforeUnload, MARKS_UNSAVED_NOTICE, onMarksUnsaved, registerSettingsSaver, scheduleSettings } from './hooks/unloadFlush';
 import { createDebouncedSaver } from './hooks/debouncedSaver';
 import { keptCopyNotice, readSettings, switchLibrary, UNREAD_NOTICE, type SwitchResult } from './hooks/librarySwitch';
 import { DOC_STATE_PREFIX } from './components/pdf/workspace/docState';
@@ -514,7 +514,7 @@ export default function App() {
     const desktop = (window as unknown as {
       marginaliaDesktop?: { onFlushPendingSaves?: (handler: () => Promise<boolean>) => () => void };
     }).marginaliaDesktop;
-    const unsubscribe = desktop?.onFlushPendingSaves?.(flushAllPending);
+    const unsubscribe = desktop?.onFlushPendingSaves?.(flushForExit);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
       unsubscribe?.();
@@ -632,6 +632,7 @@ export default function App() {
   /** Drops a deleted document from this session's in-memory library too. */
   const handleStoredDocumentDeleted = useCallback(
     (id: string) => {
+      forgetMarks(id);
       setUploadedLibrary((prev) => prev.filter((d) => d.docId !== id));
       setAnalysisDoc((prev) => {
         if (prev.docId !== id) return prev;
