@@ -8,7 +8,7 @@ import { getDocument } from 'pdfjs-dist';
 import { UserSettings } from '../../../types';
 import { Annotation, asPdfMarks } from '../annotationModel';
 import { createDebouncedSaver } from '../../../hooks/debouncedSaver';
-import { registerUnloadFlush } from '../../../hooks/unloadFlush';
+import { finishLastVisit, leaveDocument, registerUnloadFlush } from '../../../hooks/unloadFlush';
 import {
   looksLikeAppChrome,
   quoteFromTextItems,
@@ -73,7 +73,8 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
     let cancelled = false;
     setIsLoaded(false);
     resetAnnotations([]);
-    fetchAnnotations(docId).then((stored) => {
+    // Marks the last visit is still saving come first: what is on disk before that is older.
+    void finishLastVisit(docId).then((saved) => (saved ? fetchAnnotations(docId) : null)).then((stored) => {
       if (cancelled) return;
       if (!stored) {
         // Deliberately NOT setting `isLoaded`: that flag is what unlocks the autosave, and saving
@@ -122,15 +123,6 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
     [docId]
   );
 
-  useEffect(
-    () =>
-      registerUnloadFlush(saver, (marks) => ({
-        url: `/api/documents/${docId}/annotations`,
-        body: JSON.stringify({ annotations: marks })
-      })),
-    [saver, docId]
-  );
-
   useEffect(() => {
     // Nothing is written until the stored set has been read, or an empty initial state would
     // overwrite the reader's existing marks the moment the document opened.
@@ -142,9 +134,16 @@ export function usePdfDocument(deps: UsePdfDocumentDeps) {
   // Flush anything still pending when the workspace closes, so marks made in the last moment
   // before navigating away are not lost with the timer. Every load schedules a save and so does
   // every edit (erasing the last mark included), so "pending" covers what the old unconditional
-  // write did; a paused saver (marks left pre-renumbering) writes nothing.
+  // write did; a paused saver (marks left pre-renumbering) writes nothing. Marks that cannot be
+  // saved now stay registered for the quit and the next opening (`leaveDocument`).
   // Then keep a mark backup of this visit (the server skips it when nothing changed).
-  useEffect(() => () => void saver.flush().then((ok) => ok && checkpointMarkBackup(docId)), [saver, docId]);
+  useEffect(() => {
+    const unregister = registerUnloadFlush(saver, (marks) => ({
+      url: `/api/documents/${docId}/annotations`,
+      body: JSON.stringify({ annotations: marks })
+    }));
+    return () => void leaveDocument(docId, saver, unregister).then((ok) => ok && checkpointMarkBackup(docId));
+  }, [saver, docId]);
 
   /**
    * Quotes saved before 2.8.0 that picked up the sidebar and toolbar (see quoteRepair.ts), repaired

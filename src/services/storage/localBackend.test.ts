@@ -4,7 +4,7 @@
  * Every test works on its own temp store; the real library is never touched.
  */
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs/promises';
 import { existsSync } from 'fs';
@@ -592,4 +592,121 @@ test('a page edit drops the OCR, whose page numbers no longer match the PDF', as
   await backend.editPdfPages(id, async ({ annotations }) => ({ pdf: Buffer.from('%PDF-new'), annotations, result: true }));
   assert.deepEqual(await backend.getOcrPages(id), {});
   assert.equal(existsSync(path.join(root, 'ocr', id)), false);
+});
+
+// ── Windows: a file held for a moment by antivirus, an indexer, a sync tool or a read of our own ──
+
+/** Makes `fs[step]` onto a matching path fail `times` times, then work. Records each failed try. */
+function hold(t: TestContext, step: 'rename' | 'copyFile', matches: (from: string, to: string) => boolean, times: number, code = 'EPERM') {
+  const real = fs[step] as (from: string, to: string) => Promise<void>;
+  const held = { tries: 0, onTry: async () => {} };
+  t.mock.method(fs, step, async (from: string, to: string) => {
+    if (matches(from, to) && held.tries < times) {
+      held.tries++;
+      await held.onTry();
+      throw Object.assign(new Error(`${code}: operation not permitted, ${step}`), { code });
+    }
+    return real(from, to);
+  });
+  return held;
+}
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`marks are saved although the record is held for a moment (${code}), and the old record stays whole meanwhile`, async (t) => {
+    const { root, backend } = await tempStore(t);
+    const id = await makeDoc(backend);
+    await backend.updateDocument(id, { annotations: [mark('a', 1)] });
+    const file = path.join(root, 'documents', `${id}.json`);
+    const old = await fs.readFile(file, 'utf-8');
+    const held = hold(t, 'rename', (_from, to) => to === file, 3, code);
+    const seen: string[] = [];
+    held.onTry = async () => void seen.push(await fs.readFile(file, 'utf-8'));
+    await backend.updateDocument(id, { annotations: [mark('a', 1), mark('b', 2)] });
+    assert.deepEqual(seen, [old, old, old]);
+    assert.deepEqual((await new LocalDocumentBackend(root).getDocument(id))?.annotations.map((a) => a.id), ['a', 'b']);
+  });
+}
+
+test('a record held for good: the save fails with the system error in good time, the old record is whole, no temp file is left', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  await backend.updateDocument(id, { annotations: [mark('a', 1)] });
+  const docs = path.join(root, 'documents');
+  const file = path.join(docs, `${id}.json`);
+  const old = await fs.readFile(file, 'utf-8');
+  const held = hold(t, 'rename', (_from, to) => to === file, Infinity);
+  const start = Date.now();
+  await assert.rejects(backend.updateDocument(id, { annotations: [] }), { code: 'EPERM' });
+  assert.ok(held.tries > 1, 'tried again');
+  assert.ok(Date.now() - start < 2000, 'gave up within two seconds');
+  assert.equal(await fs.readFile(file, 'utf-8'), old);
+  assert.deepEqual((await fs.readdir(docs)).filter((n) => n.endsWith('.tmp')), []);
+});
+
+test('a full disk is not tried again', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  const held = hold(t, 'rename', (_from, to) => to === path.join(root, 'documents', `${id}.json`), Infinity, 'ENOSPC');
+  await assert.rejects(backend.updateDocument(id, { title: 'New' }), { code: 'ENOSPC' });
+  assert.equal(held.tries, 1);
+});
+
+test('a save that has to wait never lands on top of a newer one', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  const file = path.join(root, 'documents', `${id}.json`);
+  const held = hold(t, 'rename', (_from, to) => to === file, 3);
+  const landed: string[] = [];
+  const first = backend.updateDocument(id, { annotations: [mark('older', 1)] }).then(() => landed.push('older'));
+  const second = backend.updateDocument(id, { annotations: [mark('newer', 1)] }).then(() => landed.push('newer'));
+  await Promise.all([first, second]);
+  assert.equal(held.tries, 3);
+  assert.deepEqual(landed, ['older', 'newer']);
+  assert.deepEqual((await new LocalDocumentBackend(root).getDocument(id))?.annotations.map((a) => a.id), ['newer']);
+});
+
+test('marks are saved although the previous copy (.bak) is held for a moment', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  hold(t, 'copyFile', (_from, to) => to === path.join(root, 'documents', `${id}.json.bak`), 2, 'EBUSY');
+  await backend.updateDocument(id, { annotations: [mark('a', 1)] });
+  assert.deepEqual((await backend.getDocument(id))?.annotations.map((a) => a.id), ['a']);
+});
+
+test('a folder change is saved although folders.json.bak is held for a moment', async (t) => {
+  const { root, backend } = await tempStore(t);
+  await backend.createFolder('Gothic');
+  hold(t, 'copyFile', (_from, to) => to === path.join(root, 'folders.json.bak'), 2, 'EBUSY');
+  await backend.createFolder('Essays');
+  assert.deepEqual((await backend.listFolders()).map((f) => f.name), ['Gothic', 'Essays']);
+});
+
+test('a page edit finishes although the PDF is held for a moment', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  hold(t, 'rename', (from) => from.endsWith(`${id}.next`), 2);
+  assert.equal(await backend.editPdfPages(id, async ({ annotations }) => ({ pdf: Buffer.from('%PDF-edited'), annotations, result: 1 })), 1);
+  assert.equal(await fs.readFile(path.join(root, 'originals', `${id}.pdf`), 'utf-8'), '%PDF-edited');
+});
+
+test('an interrupted page edit is finished on opening although the PDF is held for a moment', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  hold(t, 'rename', (from) => from.endsWith(`${id}.next`), 1, 'ENOSPC'); // the cut-off edit
+  await assert.rejects(backend.editPdfPages(id, async ({ annotations }) => ({ pdf: Buffer.from('%PDF-edited'), annotations, result: 1 })));
+  t.mock.restoreAll();
+  hold(t, 'rename', (from) => from.endsWith(`${id}.next`), 2);
+  assert.equal((await new LocalDocumentBackend(root).getOriginal(id))?.buffer.toString(), '%PDF-edited');
+});
+
+test('a document deleted while a save of it waits stays deleted', async (t) => {
+  const { root, backend } = await tempStore(t);
+  const id = await makeDoc(backend);
+  const held = hold(t, 'rename', (_from, to) => to === path.join(root, 'documents', `${id}.json`), 2);
+  let deleted: Promise<boolean> | undefined;
+  held.onTry = async () => void (deleted ??= backend.deleteDocument(id));
+  await backend.updateDocument(id, { title: 'New' });
+  assert.equal(await deleted, true);
+  assert.deepEqual((await fs.readdir(path.join(root, 'documents'))), []);
+  assert.deepEqual(await backend.listDocuments(), []);
 });

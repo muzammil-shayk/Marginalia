@@ -104,6 +104,13 @@ test('a failed flush keeps the value pending so the next flush retries it', asyn
   assert.deepEqual(writes, ['marks-v1', 'marks-v1']);
 });
 
+test('flushes that wait behind a failing save never report a save that did not happen', async () => {
+  const saver = createDebouncedSaver({ save: async () => false, delayMs: 700 });
+  saver.schedule('marks-v1');
+  assert.deepEqual(await Promise.all([saver.flush(), saver.flush(), saver.flush()]), [false, false, false]);
+  assert.deepEqual(saver.pending(), { value: 'marks-v1' });
+});
+
 test('pending marks are saved before the page operation runs', async () => {
   const log: string[] = [];
   const saver = createDebouncedSaver({

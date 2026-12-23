@@ -70,7 +70,8 @@ export function createDebouncedSaver<T>(opts: {
     },
     async flush() {
       clearTimer();
-      if (inFlight) await inFlight;
+      // Not once: another flush that waited too may have started the next try.
+      while (inFlight) await inFlight;
       if (!pendingValue) return true;
       if (isPaused) return false;
       return write();

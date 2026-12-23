@@ -47,12 +47,14 @@ export function createTextAnnotationSession(deps: {
   /** Reads the document's stored list; null when it could not be read. */
   load: () => Promise<{ annotations: StoredEntry[] } | null>;
   save: (entries: StoredEntry[]) => Promise<boolean>;
+  /** Hears how each save went. */
+  onResult?: (ok: boolean) => void;
   delayMs?: number;
   now?: () => string;
   newId?: () => string;
 }) {
   const now = deps.now ?? (() => new Date().toISOString());
-  const saver: DebouncedSaver<StoredEntry[]> = createDebouncedSaver({ save: deps.save, delayMs: deps.delayMs ?? 700 });
+  const saver: DebouncedSaver<StoredEntry[]> = createDebouncedSaver({ save: deps.save, delayMs: deps.delayMs ?? 700, onResult: deps.onResult });
   const listeners = new Set<() => void>();
   let history: HistoryState<TextMark> = emptyHistory([]);
   /** Entries this session does not own, written back untouched on every save. */

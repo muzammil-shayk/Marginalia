@@ -6,13 +6,16 @@
  * that actually apply.
  */
 
-import { test, before, after } from 'node:test';
+import { test, before, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import type { AddressInfo } from 'net';
 import { jsonErrorHandler } from './src/services/asyncRoutes';
+import { createDebouncedSaver } from './src/hooks/debouncedSaver';
+import { finishLastVisit, flushAllPending, leaveDocument, registerUnloadFlush } from './src/hooks/unloadFlush';
+import { fetchAnnotations, saveAnnotations, type Annotation } from './src/utils/documentStorage';
 
 let base = '';
 let root = '';
@@ -427,4 +430,44 @@ test('damaged settings are kept once and the window is told which copy', async (
   assert.deepEqual([first.settings, first.keptCopy, second.keptCopy], [null, copies[0], copies[0]]);
   store.setStoreDirectory(root);
   assert.equal((await get()).keptCopy, undefined);
+});
+
+// A held file on Windows, from the disk to the window: the server's own store and the window's own save code.
+
+/** A saved book with mark "old", its record's rename failing while `held()`, and the window's saver holding mark "new". */
+async function heldBook(t: TestContext, held: () => boolean) {
+  const meta = await store.saveDocument({ title: 'Held', text: 'words', format: 'PDF', filename: 'h.pdf' });
+  await store.updateDocument(meta.id, { annotations: [{ id: 'old', page: 1 }] as never });
+  const [realRename, realFetch] = [fs.rename, globalThis.fetch];
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to.endsWith(`${meta.id}.json`) && held()) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return realRename(from, to);
+  });
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => realFetch(url.startsWith('/') ? base + url : url, init));
+  t.mock.method(console, 'error', () => {});
+  const saver = createDebouncedSaver<Annotation[]>({ save: (marks) => saveAnnotations(meta.id, marks), delayMs: 60_000 });
+  const unregister = registerUnloadFlush(saver, () => ({ url: '', body: '' }));
+  t.after(() => (saver.cancel(), unregister()));
+  saver.schedule([{ id: 'old', page: 1 }, { id: 'new', page: 1 }] as never);
+  const ids = async () => (await fetchAnnotations(meta.id))?.annotations.map((a) => a.id);
+  return { id: meta.id, saver, unregister, ids };
+}
+
+test('a record held for good: the disk keeps the old marks, the window keeps the new ones past closing the book, and saves them later', async (t) => {
+  let isHeld = true;
+  const { id, saver, unregister, ids } = await heldBook(t, () => isHeld);
+  assert.equal(await leaveDocument(id, saver, unregister), false);
+  assert.deepEqual(await ids(), ['old']);
+  assert.deepEqual(saver.pending()?.value.map((a) => a.id), ['old', 'new']);
+  isHeld = false;
+  assert.equal(await flushAllPending(), true); // what quitting runs
+  assert.deepEqual(await ids(), ['old', 'new']);
+});
+
+test('a book closed and opened again while its save waits for the held record opens with the new marks', async (t) => {
+  let tries = 0;
+  const { id, saver, unregister, ids } = await heldBook(t, () => tries++ < 3);
+  void leaveDocument(id, saver, unregister);
+  assert.equal(await finishLastVisit(id), true);
+  assert.deepEqual(await ids(), ['old', 'new']);
 });

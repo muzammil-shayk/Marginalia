@@ -18,14 +18,18 @@ import { checkpointMarkBackup, fetchAnnotations, saveAnnotations, type Annotatio
 import type { ParagraphRange } from '../utils/textFormatting';
 import type { NewTextMark, TextMark, TextMarkPatch } from '../utils/textMarks';
 import { createTextAnnotationSession, TextAnnotationSession, TextAnnotationState } from './textAnnotationSession';
-import { registerUnloadFlush } from './unloadFlush';
+import { finishLastVisit, leaveDocument, registerUnloadFlush, reportMarksUnsaved } from './unloadFlush';
 import type { DebouncedSaver } from './debouncedSaver';
 
 const SAVE_DEBOUNCE_MS = 700;
 
-/** Leaving a document: write the pending edit, then keep a mark backup of this visit (like the PDF workspace). */
-export async function closeTextSession(session: TextAnnotationSession, checkpoint?: () => Promise<boolean>): Promise<void> {
-  if ((await session.dispose()) && checkpoint) await checkpoint();
+/**
+ * Leaving a document: write the pending edit, then keep a mark backup of this visit (like the PDF
+ * workspace). `leave` keeps an edit that could not be written (`leaveDocument`).
+ */
+export async function closeTextSession(session: TextAnnotationSession, checkpoint?: () => Promise<boolean>, leave?: () => Promise<boolean>): Promise<void> {
+  const disposed = session.dispose();
+  if ((await (leave ? leave() : disposed)) && checkpoint) await checkpoint();
 }
 
 export interface PlainTextAnnotations extends TextAnnotationState {
@@ -78,8 +82,12 @@ export function usePlainTextAnnotations(
     if (!key) return;
     const session = docId
       ? createTextAnnotationSession({
-          load: () => fetchAnnotations(docId),
+          load: async () => ((await finishLastVisit(docId)) ? fetchAnnotations(docId) : null),
           save: (entries) => saveAnnotations(docId, entries),
+          // This reader has no Saved tick: the app says it.
+          onResult: (ok) => {
+            if (!ok) reportMarksUnsaved();
+          },
           delayMs: SAVE_DEBOUNCE_MS
         })
       : createTextAnnotationSession({
@@ -99,9 +107,9 @@ export function usePlainTextAnnotations(
         }))
       : noop;
     return () => {
-      unregister();
       // Writes a still-pending edit, so navigating away never loses it, then backs up the visit.
-      void closeTextSession(session, docId ? () => checkpointMarkBackup(docId) : undefined);
+      if (docId) void closeTextSession(session, () => checkpointMarkBackup(docId), () => leaveDocument(docId, session.saver, unregister));
+      else void closeTextSession(session);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

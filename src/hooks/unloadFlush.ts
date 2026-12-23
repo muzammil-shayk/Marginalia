@@ -69,6 +69,50 @@ export async function flushAllPending(): Promise<boolean> {
   return results.every(Boolean);
 }
 
+/** For the reader, when marks could not be saved where no Saved tick shows it. */
+export const MARKS_UNSAVED_NOTICE =
+  'Your latest marks could not be saved to disk. Marginalia keeps them while it stays open, and tries again when you open that document again or change a mark in it.';
+
+/** Closed documents whose last marks are not saved yet: how to try again. */
+const left = new Map<string, () => Promise<boolean>>();
+let tellUnsaved = () => {};
+
+/** `tell` runs each time the reader must hear `MARKS_UNSAVED_NOTICE`. */
+export function onMarksUnsaved(tell: () => void): () => void {
+  tellUnsaved = tell;
+  return () => {
+    if (tellUnsaved === tell) tellUnsaved = () => {};
+  };
+}
+
+export const reportMarksUnsaved = () => tellUnsaved();
+
+/**
+ * Closing a document: saves its marks if any wait. While that fails they stay registered, for the
+ * flush on quit, and `finishLastVisit` must save them before the document is read again.
+ */
+export async function leaveDocument<T>(docId: string, saver: DebouncedSaver<T>, unregister: () => void): Promise<boolean> {
+  // Paused: marks with page numbers from before a page change, which must never be written.
+  if (saver.paused()) {
+    unregister();
+    return false;
+  }
+  const finish = async () => {
+    if (!(await saver.flush())) return false;
+    unregister();
+    if (left.get(docId) === finish) left.delete(docId);
+    return true;
+  };
+  // One already there kept this visit from reading the marks, so this one has none to save.
+  if (!left.has(docId)) left.set(docId, finish);
+  const saved = await finish();
+  if (!saved) reportMarksUnsaved();
+  return saved;
+}
+
+/** Before a document's marks are read: true once its last visit has nothing left to save. */
+export const finishLastVisit = (docId: string): Promise<boolean> => left.get(docId)?.() ?? Promise.resolve(true);
+
 /** Drops what is pending: it belongs to a library that is no longer open. */
 export function cancelAllPending(): void {
   entries.forEach((e) => e.saver.cancel());

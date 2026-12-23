@@ -45,7 +45,7 @@ import { themesToAdd } from './utils/marksExport';
 import { isTypingTarget } from './components/pdf/workspaceKeys';
 import { withoutSecrets } from './hooks/settingsCache';
 import { mergeHydratedSettings } from './hooks/settingsHydration';
-import { flushAllPending, handleBeforeUnload, registerSettingsSaver, scheduleSettings } from './hooks/unloadFlush';
+import { flushAllPending, handleBeforeUnload, MARKS_UNSAVED_NOTICE, onMarksUnsaved, registerSettingsSaver, scheduleSettings } from './hooks/unloadFlush';
 import { createDebouncedSaver } from './hooks/debouncedSaver';
 import { keptCopyNotice, readSettings, switchLibrary, UNREAD_NOTICE, type SwitchResult } from './hooks/librarySwitch';
 import { DOC_STATE_PREFIX } from './components/pdf/workspace/docState';
@@ -252,6 +252,9 @@ export default function App() {
   const [settingsUnread, setSettingsUnread] = useState(false);
   /** Names the file that holds a damaged settings.json; shown in the same dialog. */
   const [keptCopy, setKeptCopy] = useState<string | null>(null);
+  /** Marks could not be saved where the PDF workspace does not say so: in a text, or on closing a document. */
+  const [marksUnsaved, setMarksUnsaved] = useState(false);
+  useEffect(() => onMarksUnsaved(() => setMarksUnsaved(true)), []);
   /** Whether anything was already saved — i.e. whether this reader predates this version. */
   const hadStoredSettings = useRef(false);
   /** The current settings, for effects that must read them without depending on them. */
@@ -855,6 +858,7 @@ export default function App() {
           message={keptCopy ?? UNREAD_NOTICE}
           onClose={closeUnread}
         />
+        <ErrorDialog open={marksUnsaved} message={MARKS_UNSAVED_NOTICE} onClose={() => setMarksUnsaved(false)} />
         <Toast message={library.toast} undoKey={!readingScreen} onClose={() => library.setToast(null)} />
 
         {/* What's New changelog dialog, opened on first launch after update or from Settings */}

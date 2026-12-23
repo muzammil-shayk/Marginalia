@@ -59,12 +59,33 @@ async function writeDurable(target: string, data: string | Uint8Array): Promise<
   }
 }
 
+/** What Windows answers while something (antivirus, an indexer, a sync tool, a read of our own) briefly holds a file. */
+const HELD = ['EPERM', 'EACCES', 'EBUSY'];
+/** About a second in all: a quit waits 3 s for saves, and one may run after another. */
+const HELD_WAITS_MS = [20, 50, 100, 200, 300, 400];
+
+/**
+ * Runs a rename or copy onto a file, again after a short wait while the file is held; then its own
+ * error. Only inside the file's lock, so that a save that waits cannot land after a newer one.
+ */
+async function whenFree(step: () => Promise<void>): Promise<void> {
+  for (const wait of HELD_WAITS_MS) {
+    try {
+      return await step();
+    } catch (err) {
+      if (!HELD.includes(errorCode(err) ?? '')) throw err;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+  return step();
+}
+
 /** tmp + fsync + rename: the target is always either the old file or the new one, never a fragment. */
 async function writeFileAtomic(target: string, data: string | Uint8Array): Promise<void> {
   const temporary = `${target}.tmp`;
   try {
     await writeDurable(temporary, data);
-    await fs.rename(temporary, target);
+    await whenFree(() => fs.rename(temporary, target));
   } catch (err) {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
     throw err;
@@ -242,7 +263,7 @@ export class LocalDocumentBackend implements DocumentBackend {
     const target = this.docPath(doc.id);
     await this.keepPreThemesCopy(doc.id);
     try {
-      await fs.copyFile(target, `${target}.bak`);
+      await whenFree(() => fs.copyFile(target, `${target}.bak`));
     } catch (err) {
       if (errorCode(err) !== 'ENOENT') throw err;
     }
@@ -370,7 +391,7 @@ export class LocalDocumentBackend implements DocumentBackend {
       pendingOriginal: true
     };
     await this.write(committed);
-    await fs.rename(next, originalPath);
+    await whenFree(() => fs.rename(next, originalPath));
     const { pendingOriginal: _pending, ...settled } = committed;
     await this.write(settled);
     // Pages moved or went: the saved OCR's page numbers no longer match. Read again on request.
@@ -397,7 +418,7 @@ export class LocalDocumentBackend implements DocumentBackend {
     if (hasNext) {
       const target =
         (await this.findOriginalPath(id)) ?? path.join(this.originalsDir, `${id}${safeExtension(doc.filename)}`);
-      await fs.rename(next, target);
+      await whenFree(() => fs.rename(next, target));
       console.warn(`[Marginalia] finished an interrupted page edit on ${id}`);
     }
     const { pendingOriginal: _pending, ...settled } = doc;
@@ -615,8 +636,13 @@ export class LocalDocumentBackend implements DocumentBackend {
    * no trash and no tombstone: the library's delete button is meant to actually erase the file
    * from the user's machine, so this unlinks rather than marking anything hidden.
    */
-  async deleteDocument(id: string): Promise<boolean> {
-    if (!isValidId(id)) return false;
+  deleteDocument(id: string): Promise<boolean> {
+    if (!isValidId(id)) return Promise.resolve(false);
+    // In the lock: a save still waiting for a held file would otherwise bring the record back.
+    return this.withLock(id, () => this.deleteDocumentLocked(id));
+  }
+
+  private async deleteDocumentLocked(id: string): Promise<boolean> {
     let deleted = false;
     const unlink = async (file: string) => {
       try {
@@ -853,7 +879,7 @@ export class LocalDocumentBackend implements DocumentBackend {
       const after = JSON.stringify(file);
       if (after !== before) {
         await fs.mkdir(this.location, { recursive: true });
-        await fs.copyFile(this.foldersPath, `${this.foldersPath}.bak`).catch((err) => {
+        await whenFree(() => fs.copyFile(this.foldersPath, `${this.foldersPath}.bak`)).catch((err) => {
           if (errorCode(err) !== 'ENOENT') throw err;
         });
         await writeFileAtomic(this.foldersPath, after);
