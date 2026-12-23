@@ -158,11 +158,11 @@ async function write(root: string, files: Files) {
     await fs.writeFile(path.join(root, name), text);
   }
 }
-/** Every file under `root` with its text. */
+/** Every file under `root` with its text, named with `/` on Windows too, like the libraries here. */
 async function read(root: string): Promise<Files> {
   const names = await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
   const files = names.filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
-  return Object.fromEntries(await Promise.all(files.map(async (f) => [path.relative(root, f), await fs.readFile(f, 'utf-8')])));
+  return Object.fromEntries(await Promise.all(files.map(async (f) => [path.relative(root, f).replaceAll(path.sep, '/'), await fs.readFile(f, 'utf-8')])));
 }
 const ASIDE = /^marginalia-(older-copy|old-library|unfinished-move)-[^/]+\//;
 /** `read`, split into the library itself and what was set aside (without the dated folder name). */
