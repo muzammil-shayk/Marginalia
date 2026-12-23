@@ -107,7 +107,7 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
   const { showNotes, setShowNotes } = view;
   // Collapsed, a hidden note keeps no strip of the page open.
   const shownMarks = useMemo(() => (showNotes ? marks.annotations : marks.annotations.filter((a) => a.kind !== 'note')), [marks.annotations, showNotes]);
-  const collapse = usePdfCollapse({ annotations: shownMarks, pageCount: view.pageCount, currentPage: view.currentPage, scrollRef: view.scrollRef, nav });
+  const collapse = usePdfCollapse({ annotations: shownMarks, pageCount: view.pageCount, currentPage: view.currentPage, scrollRef: view.scrollRef, single: view.viewMode === 'single', nav });
   const extras = useWorkspaceExtras({ docId, documentTitle, isDark, onAddThemes, saver, settings, marks, selection, view, status, nav, collapse });
   const { openMark } = extras;
   const jumped = useRef(false);

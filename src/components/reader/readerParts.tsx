@@ -362,7 +362,7 @@ export const Paragraph = React.memo(function Paragraph({
     <div
       id={`reader-para-${idx}`}
       onClick={() => actions.activate(idx)}
-      className={`relative group rounded-xl p-2.5 -mx-2.5 transition-all ${
+      className={`relative group rounded-xl p-2.5 -mx-2.5 transition-[background-color,box-shadow] ${
         isActive ? 'bg-gold/5 ring-1 ring-gold/50' : 'hover:bg-black/2 dark:hover:bg-white/2'
       }`}
     >

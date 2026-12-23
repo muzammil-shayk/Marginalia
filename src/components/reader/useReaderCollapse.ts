@@ -14,6 +14,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { collapseSegments, foldKey, markMatches, shownCount, type CollapseFilter, type CollapseSegment } from '../../utils/collapse';
 import { isTypingTarget } from '../pdf/workspaceKeys';
 import type { TextMark } from '../../utils/textMarks';
+import { startFold, type PaperFold } from '../paperFold';
+import { textView } from './textFold';
 
 export const COLLAPSE_HOTKEY = 'C';
 
@@ -58,8 +60,12 @@ export function useReaderCollapse(deps: {
   findHits: { paragraphIndex: number }[];
   /** The bottom of the sticky bars, so "in view" means below them. */
   topInset: () => number;
+  textRef: React.RefObject<HTMLElement | null>;
+  /** The open spread as it looks now, when the text is in two pages. */
+  spread: () => HTMLElement | null;
+  reduced: boolean;
 }) {
-  const { state, paragraphCount, marks, findHits, topInset } = deps;
+  const { state, paragraphCount, marks, findHits, topInset, textRef, reduced } = deps;
   const { on, setOn, context, opened, setOpened } = state;
   // Collapsed to Find hits, then Find closed (or nothing found): every mark again, not a blank page.
   const filter: ReaderCollapseFilter = state.filter.type === 'find' && !findHits.length ? ALL_MARKS : state.filter;
@@ -81,6 +87,34 @@ export function useReaderCollapse(deps: {
   );
   const shown = segments ? shownCount(segments) : paragraphCount;
 
+  // ── The paper fold (paperFold.ts) ──
+  const fold = useRef<PaperFold | null>(null);
+  /** What the fold plays to: the new view, or a fade where the two have little in common. */
+  const folds = useRef(true);
+  /** Where the fold in play came from, and, turning back, where it goes. */
+  const cameFrom = useRef({ y: 0, opened });
+  const turningTo = useRef<typeof cameFrom.current | null>(null);
+  useEffect(() => () => fold.current?.finish(), []);
+  /** Lays the page as it is now over the change about to be made. */
+  const startFrom = (kind: 'fold' | 'fade') => {
+    fold.current?.finish();
+    const main = textRef.current;
+    const column = main?.parentElement?.parentElement;
+    if (reduced || !main || !column) return;
+    const { left, right } = column.getBoundingClientRect();
+    const win = { left, right, top: topInset(), bottom: window.innerHeight };
+    folds.current = kind === 'fold';
+    cameFrom.current = { y: window.scrollY, opened };
+    fold.current = startFold({ host: column, win, view: deps.spread() ?? textView(main, segments, win) });
+  };
+  /** The change is on the page, scrolled to its place: folds to it. */
+  const foldTo = () => {
+    const main = textRef.current;
+    if (!fold.current?.waiting || !main) return;
+    const win = { top: topInset(), bottom: window.innerHeight };
+    fold.current.play(folds.current && !main.querySelector('.spread-book') ? textView(main, segments, win) : null);
+  };
+
   // Keeping the reader's place: the paragraph at the top before the change stays where it was
   // after it, or, when it folded away, the next one shown takes its place.
   const anchor = useRef<{ idx: number; top: number } | null>(null);
@@ -90,7 +124,14 @@ export function useReaderCollapse(deps: {
     // the collapse bar is in sight.
     anchor.current = at && at.idx > 0 ? at : null;
   };
-  useLayoutEffect(() => {
+  const settle = () => {
+    const back = turningTo.current;
+    if (back) {
+      turningTo.current = null;
+      window.scrollTo({ top: back.y, behavior: 'instant' });
+      fold.current?.landed();
+      return;
+    }
     const a = anchor.current;
     if (!a) return;
     anchor.current = null;
@@ -99,17 +140,47 @@ export function useReaderCollapse(deps: {
     for (let i = a.idx - 1; i >= 0 && !el; i--) el = document.getElementById(`reader-para-${i}`);
     if (!el) return;
     window.scrollBy({ top: el.getBoundingClientRect().top - a.top });
+  };
+  useLayoutEffect(() => {
+    settle();
+    // Once the tabs have followed the text, before anything is painted.
+    queueMicrotask(foldTo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [segments, paragraphCount]);
 
-  const toggle = useCallback(() => {
-    remember();
+  const toggle = () => {
+    if (fold.current?.folding) {
+      // Again before it is done: the paper turns round, back to the very place it left.
+      turningTo.current = cameFrom.current;
+      cameFrom.current = { y: window.scrollY, opened };
+      fold.current.reverse();
+      setOpened(turningTo.current.opened);
+    } else {
+      startFrom('fold');
+      remember();
+      setOpened(new Set());
+    }
     setOn((v) => !v);
-    setOpened(new Set());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setOn, setOpened]);
-  const openFold = (s: Pick<CollapseSegment, 'from' | 'to'>) => state.openFold(s);
+  };
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  const openFold = (s: Pick<CollapseSegment, 'from' | 'to'>) => {
+    startFrom('fold');
+    state.openFold(s);
+  };
+  const setFilter = (f: ReaderCollapseFilter) => {
+    startFrom('fade');
+    remember();
+    state.setFilter(f);
+  };
+  const setContext = (n: number) => {
+    startFrom('fade');
+    remember();
+    state.setContext(n);
+  };
   /** Shows the whole document again at a paragraph (a fold's "read from here"). */
   const expandAt = (idx: number) => {
+    startFrom('fold');
     anchor.current = { idx, top: topInset() + 16 };
     setOn(false);
   };
@@ -121,13 +192,13 @@ export function useReaderCollapse(deps: {
       if (isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
       if (e.key.toLowerCase() !== COLLAPSE_HOTKEY.toLowerCase()) return;
       e.preventDefault();
-      toggle();
+      toggleRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle]);
+  }, []);
 
-  return { ...state, filter, toggle, openFold, expandAt, keepFor, segments, shown, total: paragraphCount, remember };
+  return { ...state, filter, setFilter, setContext, toggle, openFold, expandAt, keepFor, segments, shown, total: paragraphCount };
 }
 
 export type ReaderCollapse = ReturnType<typeof useReaderCollapse>;

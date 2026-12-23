@@ -21,6 +21,8 @@ export interface TextSpreadHandle {
   showElement: (el: Element | Range, animate?: boolean) => boolean;
   /** Index of the first paragraph (top-level flow child) on the current spread. */
   firstChildInView: () => Element | null;
+  /** The open pages as they look now, in their place on the screen (`paperFold.ts`). */
+  snapshot: () => HTMLElement | null;
 }
 
 interface TextSpreadProps {
@@ -361,9 +363,25 @@ export const TextSpread = forwardRef<TextSpreadHandle, TextSpreadProps>(function
         turnTo(to, animate);
         return true;
       },
-      firstChildInView
+      firstChildInView,
+      snapshot: () => {
+        const book = bookRef.current;
+        if (!book || !geo) return null;
+        const { left, top } = book.getBoundingClientRect();
+        const copy = document.createElement('div');
+        copy.className = 'spread-book';
+        copy.style.cssText = `left:${left}px;top:${top}px;width:${geo.bookW}px;height:${geo.bookH}px;`;
+        [0, 1].forEach((side) => {
+          const face = document.createElement('div');
+          face.className = 'page-turn-face';
+          face.style.cssText = `position:absolute;left:${side * geo.pageW}px;top:0;width:${geo.pageW}px;height:${geo.bookH}px;`;
+          face.append(snapshotText(2 * spreadRef.current + side) ?? '');
+          copy.append(face);
+        });
+        return copy;
+      }
     }),
-    [turnTo, columnOf, firstChildInView, spreads]
+    [turnTo, columnOf, firstChildInView, spreads, geo, snapshotText]
   );
 
   useEffect(() => {

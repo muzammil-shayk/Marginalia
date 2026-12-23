@@ -102,7 +102,7 @@ export const CollapseFold: React.FC<{
   const n = to - from + 1;
   const whole = n === total;
   return (
-    <div className="collapse-fold" role="group" aria-label={`${plural(n, unit)} hidden`}>
+    <div className="collapse-fold" data-from={from} role="group" aria-label={`${plural(n, unit)} hidden`}>
       <span className="collapse-fold-rule" aria-hidden />
       <button type="button" onClick={onOpen} className="collapse-fold-btn">
         <ChevronDown className="w-3.5 h-3.5" aria-hidden />

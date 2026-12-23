@@ -1,9 +1,9 @@
 /** A whole chapter, one key. What was not marked folds shut like paper. */
 import React from 'react';
-import { ChevronDown, CollapseIcon, Maximize2, Search } from '../../icons';
+import { ChevronDown, ChevronUp, CollapseIcon, Maximize2, Search } from '../../icons';
 import { plural } from '../../../utils/plural';
 import { hue, Key, Tab, type ThemeId } from '../parts';
-import { clamp01, keyAway, pressKey, q, qq, type Scene } from '../stage';
+import { clamp01, keyAway, pressKey, q, qq, soft, type Scene } from '../stage';
 
 /** A paragraph; a marked one is [before, marked words, after, theme]. */
 const WALDEN: ([string] | [string, string, string, ThemeId])[] = [
@@ -26,13 +26,15 @@ const BLOCKS = WALDEN.reduce<Block[]>((out, p) => {
   return out;
 }, []);
 
-/** One stretch of paper, folded by `e`: 0 lies flat, 1 is shut. Two halves meet in a crease that sinks away from you. */
+/** One stretch of paper, folded by `e`: 0 lies flat, 1 is shut. Two halves meet in a crease that sinks away from you.
+ * The same fold as the reader's own (`paperFold.ts`), only slower. */
 function fold(run: HTMLElement, e: number) {
   const flat = q(run, '.hc-flat');
   const crease = q(run, '.hc-crease');
   // Grows as the paper shrinks, so what is below only ever moves up.
-  crease.style.height = `${40 * (1 - Math.cos((e * Math.PI) / 2))}px`;
-  crease.style.opacity = String(clamp01((e - 0.6) / 0.4));
+  const open = Math.cos((e * Math.PI) / 2);
+  crease.style.height = `${40 * (1 - open)}px`;
+  crease.style.opacity = String(clamp01((0.4 - open) / 0.4));
   let pleat = run.querySelector<HTMLElement>('.hc-pleat');
   if (e <= 0 || e >= 1) {
     pleat?.remove();
@@ -54,7 +56,7 @@ function fold(run: HTMLElement, e: number) {
     flat.after(pleat);
     flat.hidden = true;
   }
-  pleat.style.height = `${Number(pleat.dataset.h) * Math.cos((e * Math.PI) / 2)}px`;
+  pleat.style.height = `${Number(pleat.dataset.h) * open}px`;
   (pleat.children[0] as HTMLElement).style.transform = `rotateX(${-e * 90}deg)`;
   (pleat.children[1] as HTMLElement).style.transform = `rotateX(${e * 90}deg)`;
   pleat.style.setProperty('--shade', String(e));
@@ -110,11 +112,17 @@ export const collapse: Scene = {
             ) : (
               <div key={i} className="hc-run">
                 <div className="hc-crease">
-                  <div className="hc-fold">
-                    <span className="hc-open">
-                      <ChevronDown />
+                  <div className="hc-fold collapse-fold">
+                    <span className="collapse-fold-rule" />
+                    <span className="hc-open collapse-fold-btn">
+                      <ChevronDown className="w-3.5 h-3.5" />
                       {plural(b.run.length, 'paragraph')} hidden
                     </span>
+                    <span className="collapse-fold-read">
+                      <ChevronUp className="w-3 h-3" />
+                      Read from here
+                    </span>
+                    <span className="collapse-fold-rule" />
                   </div>
                 </div>
                 <div className="hc-flat">
@@ -143,7 +151,7 @@ export const collapse: Scene = {
     await Promise.all(
       runs.map(async (r, i) => {
         await t.wait(1 + i * 260);
-        await t.run(1250, (e) => fold(r, e));
+        await t.run(1250, (e) => fold(r, e), soft);
       })
     );
     keyAway(cap);
@@ -155,6 +163,6 @@ export const collapse: Scene = {
     await ptr.move(650, open, 0.6, 0.6);
     await ptr.press(open);
     ptr.show(false);
-    await t.run(1000, (e) => fold(runs[OPENED], 1 - e));
+    await t.run(1000, (e) => fold(runs[OPENED], 1 - e), soft);
   }
 };

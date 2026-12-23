@@ -4568,7 +4568,6 @@ main[data-annotation-surface] ::selection {
   border: 1px solid var(--color-stone-200);
   background: var(--color-paper-3);
   font-family: var(--font-sans);
-  animation: collapse-in 260ms var(--ease-out) both;
 }
 :is(.dark, [data-focus] .on-room) .collapse-bar {
   border-color: var(--color-stone-800);
@@ -4615,7 +4614,6 @@ main[data-annotation-surface] ::selection {
   align-items: center;
   gap: 10px;
   font-family: var(--font-sans);
-  animation: collapse-in 260ms var(--ease-out) both;
 }
 .collapse-fold-rule {
   flex: 1;
@@ -4663,34 +4661,11 @@ main[data-annotation-surface] ::selection {
   height: 24px;
   padding: 0 8px;
   font-size: 11px;
-  color: var(--color-muted);
+  color: var(--muted);
   border: 1px solid transparent;
 }
 [data-focus] .on-room .collapse-chip > span {
   opacity: 1;
-}
-[data-focus] .collapse-fold-read {
-  color: var(--muted);
-}
-.collapse-run {
-  animation: collapse-in 320ms var(--ease-out) both;
-}
-@keyframes collapse-in {
-  from { opacity: 0; translate: 0 6px; }
-  to { opacity: 1; translate: 0 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .collapse-bar,
-  .collapse-fold,
-  [data-focus] .on-room .collapse-chip > span {
-  opacity: 1;
-}
-[data-focus] .collapse-fold-read {
-  color: var(--muted);
-}
-.collapse-run {
-    animation: none;
-  }
 }
 
 /* PDF collapsed (pdf/workspace/PdfCollapsed.tsx): a strip of the real page, clipped to a band
@@ -4703,7 +4678,6 @@ main[data-annotation-surface] ::selection {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.08),
     0 10px 24px -16px rgb(0 0 0 / 0.45);
-  animation: collapse-in 320ms var(--ease-out) both;
 }
 .pdf-band > div > [data-page-number] {
   box-shadow: none;
@@ -4721,4 +4695,83 @@ main[data-annotation-surface] ::selection {
   height: 10px;
   background: radial-gradient(circle, var(--color-stone-400) 1.2px, transparent 1.6px) 0 50% / 12px 10px repeat-x;
   opacity: 0.7;
+}
+
+/* The paper fold (components/paperFold.ts): copies over the page while it folds. The room's own
+   ground hides the page (hiding the page itself would restyle a long book). Unmarked paper folds in two halves about a crease that sinks away. */
+.pleat-stage {
+  position: absolute;
+  z-index: 5;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  user-select: none;
+  background: var(--reading-ground);
+}
+.pleat-still {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+}
+.pleat-still.is-room {
+  background: var(--reading-ground);
+}
+.pleat-stage .reading-sheet {
+  margin: 0;
+}
+/* A strip lying in its page is square and casts nothing; on its own it has a strip's corners and shadow. */
+.pleat-kept > :is(.pleat-strip, .pleat-lying) {
+  position: absolute;
+  inset: 0;
+}
+.pleat-strip {
+  border-radius: 3px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 10px 24px -16px rgb(0 0 0 / 0.45);
+}
+.pleat-lying {
+  background: #fff;
+}
+.pleat-half {
+  position: absolute;
+  width: 100%;
+  overflow: hidden;
+  backface-visibility: hidden;
+}
+.pleat-ink {
+  position: absolute;
+  inset: 0;
+}
+.pleat-recess {
+  transform-origin: 0 0;
+}
+.pleat-sheet {
+  background: var(--page);
+}
+.pleat-page {
+  background: #fff;
+}
+.pleat-dark,
+.pleat-shade {
+  position: absolute;
+  inset: 0;
+}
+.pleat-dark {
+  background: color-mix(in oklab, var(--page), #000 13%);
+}
+.dark .pleat-dark {
+  background: #0c0c0c;
+}
+.pleat-shade {
+  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.3));
+}
+.pleat-shade.is-lower {
+  background: linear-gradient(to top, rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.18));
+}
+.dark .pleat-sheet > .pleat-shade {
+  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.75));
+}
+.dark .pleat-sheet > .pleat-shade.is-lower {
+  background: linear-gradient(to top, rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.5));
 }

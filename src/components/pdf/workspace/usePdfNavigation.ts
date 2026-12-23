@@ -351,6 +351,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
    * Jumps to a page once the pages above it have their size at this zoom (at most 3 s): on open,
    * and to keep the reading place across a zoom or a change of view. `fy`: how far down the page
    * the window's top was. `unmoved`: the app's doing, not the reader's, so not saved (see `home`).
+   * `then`: it has landed (not when the reader scrolled away first).
    */
   useEffect(() => () => landing.current?.(), []);
   /** The reader scrolls away during the wait: the page shown is measured again from here on. */
@@ -361,7 +362,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     scrollRef.current?.dispatchEvent(new Event('scroll'));
   }, []);
   const landOn = useCallback(
-    (page: number, fy = 0, unmoved = false) => {
+    (page: number, fy = 0, unmoved = false, then?: () => void) => {
       landing.current?.();
       const root = scrollRef.current;
       if (!root) return;
@@ -409,6 +410,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
           }
           // Measured now, moved or not (nothing was while the landing waited).
           root.dispatchEvent(new Event('scroll'));
+          then?.();
         });
       });
       stop = () => cancelAnimationFrame(frame);
@@ -696,6 +698,15 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     place.current.pending = { page: pageRef.current, fy: 0 };
   }, []);
 
+  /** Back at the very spot the reader was, on `page` (a paper fold turned back). */
+  const holdAt = useCallback(
+    (page: number, top: number) => {
+      if (scrollRef.current) scrollRef.current.scrollTop = top;
+      if (!turnOf()) hold(page);
+    },
+    [hold]
+  );
+
   /** Collapsed: `page` is the strip shown. */
   const landOnStrip = useCallback(
     (page: number) => {
@@ -719,7 +730,7 @@ export function usePdfNavigation(deps: UsePdfNavigationDeps) {
     [handleViewModeChange]
   );
 
-  return { bookOn, bookRef, turnOf, fitPage, openPage, fitWidth, goToPage, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
+  return { bookOn, bookRef, turnOf, fitPage, openPage, fitWidth, goToPage, holdAt, holdStill, isHome, landOn, landOnStrip, onRelayout, stepPage, handleViewModeChange, pageRef, place, reduceMotion, scrollAnimation, yieldLanding };
 }
 
 export type PdfNavigation = ReturnType<typeof usePdfNavigation>;

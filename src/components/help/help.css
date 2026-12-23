@@ -172,12 +172,10 @@
 /* The page is this layer's own ground, which nothing goes under: the part run in is cut off instead. */
 .hc-kept .hc-tab { top: 8px; clip-path: inset(0 -8px 0 12px); }
 .hc-crease { height: 0; overflow: hidden; opacity: 0; }
-.hc-fold { height: 40px; display: flex; align-items: center; gap: 12px; color: var(--muted); font: 400 12.5px/1.5 var(--font-sans); }
-.hc-fold::before, .hc-fold::after { content: ''; flex: 1; border-top: 1px dashed var(--line-strong); }
-.hc-open { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px; border-radius: 6px; }
-.hc-open svg { width: 12px; height: 12px; }
+.hc-fold { height: 40px; line-height: 1.5; pointer-events: none; }
+@container (max-width: 500px) { .hc-fold .collapse-fold-read { display: none; } }
 .hc-pleat { position: relative; overflow: hidden; margin: 0 -38px; perspective: 900px; background: color-mix(in oklab, var(--page), #000 13%); }
-.dark .hc-pleat { background: #0d0c0b; }
+.dark .hc-pleat { background: #0c0c0c; }
 .hc-pleat > div { position: absolute; left: 0; right: 0; height: var(--half); overflow: hidden; padding: 0 38px; background: var(--page); }
 .hc-pleat > div:first-child { top: 0; transform-origin: 50% 0; }
 .hc-pleat > div:last-child { bottom: 0; transform-origin: 50% 100%; }

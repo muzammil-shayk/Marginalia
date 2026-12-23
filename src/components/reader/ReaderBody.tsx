@@ -19,6 +19,7 @@ import { PaperTabs, type PaperTabsProps } from '../ui/PaperTabs';
 import type { Annotation } from '../pdf/annotationModel';
 import { tabVariants, MARGIN_CARDS_PX, MARGIN_PINS_PX, PARA_TEXT_ID_PREFIX } from './readerParts';
 import { pickTheme } from '../../utils/markThemes';
+import type { CollapseSegment } from '../../utils/collapse';
 import type { ReaderDoc, ReaderPanels, ReaderPoetry, ReaderRefs, ReaderSelection } from './readerState';
 import type { ReaderMarkViews } from './useReaderMarkViews';
 import type { ReaderMarking } from './useReaderMarking';
@@ -31,7 +32,7 @@ import { iconBtn } from './readerParts';
 const wordsOf = (root: HTMLElement, a: Annotation) => root.querySelector(`[data-mark-ids~="${a.id}"]`) ?? root.querySelector(`#${PARA_TEXT_ID_PREFIX}${a.page - 1}`);
 
 /** The scrolling page's tabs, level with their words wherever the text puts them. */
-const SheetTabs: React.FC<Pick<PaperTabsProps, 'look' | 'lit' | 'onOpen'> & { marks: Annotation[]; flow: HTMLElement | null }> = ({ marks, flow, ...rest }) => {
+const SheetTabs: React.FC<Pick<PaperTabsProps, 'look' | 'lit' | 'onOpen'> & { marks: Annotation[]; flow: HTMLElement | null; folded: CollapseSegment[] | null }> = ({ marks, flow, folded, ...rest }) => {
   const [at, setAt] = useState<{ H: number; tabs: PaperTab[] }>({ H: 0, tabs: [] });
   useLayoutEffect(() => {
     const sheet = flow?.closest('main');
@@ -49,7 +50,8 @@ const SheetTabs: React.FC<Pick<PaperTabsProps, 'look' | 'lit' | 'onOpen'> & { ma
     const observer = new ResizeObserver(measure);
     observer.observe(sheet);
     return () => observer.disconnect();
-  }, [marks, flow]);
+    // Folded or opened, the tabs move in the same frame as their words.
+  }, [marks, flow, folded]);
   return <PaperTabs tabs={at.tabs} H={at.H} h={18} out={24} label="Tabs, down the page" {...rest} />;
 };
 
@@ -59,7 +61,7 @@ export interface ReaderBodyProps {
   focusMode: boolean;
   reduceMotion: boolean | null;
   annotations: PlainTextAnnotations;
-  page: { titleBlock: React.JSX.Element; paragraphNodes: React.JSX.Element[] };
+  page: { titleBlock: React.JSX.Element; paragraphNodes: React.JSX.Element[]; folded: CollapseSegment[] | null };
   doc: Pick<ReaderDoc, 'displayTitle'>;
   poetryView: Pick<ReaderPoetry, 'poetry'>;
   panels: Pick<ReaderPanels, 'activeControlTab' | 'handleSwitchTab' | 'isPanelOpen' | 'setIsPanelOpen' | 'selectedThemeFilter' | 'setSelectedThemeFilter' | 'slideDirection'>;
@@ -95,12 +97,12 @@ export const ReaderBody: React.FC<ReaderBodyProps> = ({ settings, isDark, focusM
       <div ref={bodyRef} className="flex-1 flex w-full overflow-x-clip">
         {/* data-zoom-target: where the shelf's Read zoom lands page one (see zoomIntoReader in Bookshelf). */}
         {/* The room beside the page is for its tabs. */}
-        <div className="flex-1 min-w-0 pl-0 pr-[30px] md:pl-8 md:pr-8">
+        <div className="relative flex-1 min-w-0 pl-0 pr-[30px] md:pl-8 md:pr-8">
           <div
             className="relative isolate mx-auto"
             style={{ maxWidth: spreadOn ? undefined : `calc(44rem + ${marginMode === 'cards' ? MARGIN_CARDS_PX : marginMode === 'pins' ? MARGIN_PINS_PX : 0}px)` }}
           >
-            {!spreadOn && <SheetTabs flow={flow} {...tabs} />}
+            {!spreadOn && <SheetTabs flow={flow} folded={page.folded} {...tabs} />}
             <main
               ref={textRef}
               data-zoom-target

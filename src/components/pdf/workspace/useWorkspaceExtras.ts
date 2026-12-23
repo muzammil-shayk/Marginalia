@@ -265,7 +265,7 @@ export function useWorkspaceExtras(deps: UseWorkspaceExtrasDeps) {
     reveal: (i, range) => {
       const box = scrollRef.current?.getBoundingClientRect();
       // Not in sight: collapsed to marks, the document opens at that page; otherwise go (or turn) there.
-      if (!range && collapse.on) return collapse.readFrom(i + 1);
+      if (!range && collapse.on) return collapse.readFrom(i + 1, true);
       if (!range || !box) return goToPage(i + 1);
       yieldLanding();
       const r = range.getBoundingClientRect();

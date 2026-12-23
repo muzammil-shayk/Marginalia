@@ -63,7 +63,7 @@ export const WorkspaceBody: React.FC<WorkspaceBodyProps> = ({ settings, isDark, 
   const look = useMemo<TabLook>(() => ({ themes: settings.activeThemes, terminologyColor: settings.terminologyColor, unit: 'Page' }), [settings.activeThemes, settings.terminologyColor]);
   return (
   <>
-      <div className="flex-1 flex min-h-0 min-w-0">
+      <div className="relative flex-1 flex min-h-0 min-w-0">
         <div
           ref={scrollRef}
           data-annotation-surface

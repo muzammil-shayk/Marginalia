@@ -19,16 +19,20 @@ import { isTypingTarget } from '../workspaceKeys';
 import { COLLAPSE_HOTKEY, useCollapseState, type ReaderCollapseFilter } from '../../reader/useReaderCollapse';
 import { CollapseBar, CollapseFold } from '../../reader/CollapseParts';
 import type { PdfNavigation } from './usePdfNavigation';
+import { startFold, type PaperFold } from '../../paperFold';
+import { pagesView, stripsView, type FoldCuts } from './pdfFold';
 
 export function usePdfCollapse(deps: {
   annotations: Annotation[];
   pageCount: number;
   currentPage: number;
   scrollRef: React.RefObject<HTMLDivElement | null>;
-  nav: Pick<PdfNavigation, 'holdStill' | 'isHome' | 'landOn' | 'landOnStrip'>;
+  /** One page in view: the pages lie down one column, as the strips do. */
+  single: boolean;
+  nav: Pick<PdfNavigation, 'holdAt' | 'holdStill' | 'isHome' | 'landOn' | 'landOnStrip' | 'reduceMotion'>;
 }) {
-  const { annotations, pageCount, currentPage, scrollRef } = deps;
-  const { holdStill, isHome, landOn, landOnStrip } = deps.nav;
+  const { annotations, pageCount, currentPage, scrollRef, single } = deps;
+  const { holdAt, holdStill, isHome, landOn, landOnStrip, reduceMotion } = deps.nav;
   const state = useCollapseState();
   const { on, setOn, filter, context, opened, setOpened } = state;
 
@@ -40,8 +44,8 @@ export function usePdfCollapse(deps: {
   /** Pages (1-based) holding marks under a filter. */
   const pagesFor = useCallback((f: ReaderCollapseFilter) => new Set(matching(f).map((a) => a.page)), [matching]);
 
-  const plan = useMemo(() => {
-    if (!on) return null;
+  /** The document collapsed, with `opened` folds open. */
+  const planOf = (opened: ReadonlySet<string>) => {
     const marks = matching(filter);
     const keep = new Set(marks.map((a) => a.page - 1));
     const segments = collapseSegments(pageCount, keep, 0, opened);
@@ -61,30 +65,90 @@ export function usePdfCollapse(deps: {
       }
     }
     return { segments, bands, shown: shownCount(segments) };
-  }, [on, matching, filter, pageCount, opened, context]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => (on ? planOf(opened) : null), [on, matching, filter, pageCount, opened, context]);
+
+  // ── The paper fold (paperFold.ts) ──
+  const fold = useRef<PaperFold | null>(null);
+  /** What it folds along, and whether to: a new filter or context fades. */
+  const cuts = useRef<FoldCuts | null>(null);
+  /** Where the fold in play came from, and, turning back, where it goes. */
+  const leftAt = useRef({ page: currentPage, top: 0, opened });
+  const turningTo = useRef<typeof leftAt.current | null>(null);
+  useEffect(() => () => fold.current?.finish(), []);
+  /** Lays the pages as they are now over the change about to be made. Without `along`, they will fade. */
+  const startFrom = (along: FoldCuts | null) => {
+    fold.current?.finish();
+    const root = scrollRef.current;
+    if (reduceMotion || !root?.parentElement || !pageCount) return;
+    cuts.current = along;
+    leftAt.current = { page: currentPage, top: root.scrollTop, opened };
+    const { left, top } = root.getBoundingClientRect();
+    const win = { left, top, right: left + root.clientWidth, bottom: top + root.clientHeight };
+    fold.current = startFold({ host: root.parentElement, win, view: plan ? stripsView(root, plan) : pagesView(root, along!, single) });
+  };
+  /** The change is on the page, scrolled to its place: folds to it. */
+  const settle = () => {
+    const root = scrollRef.current;
+    if (!root || !fold.current?.waiting) return;
+    fold.current.play(!cuts.current ? null : plan ? stripsView(root, plan) : pagesView(root, cuts.current, single));
+  };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
 
   /** The page to show on going in: where the reader was, or the next marked page after it. */
   const enterAt = useRef<number | null>(null);
   const cameFrom = useRef(currentPage);
-  const toggle = useCallback(() => {
+  const toggle = () => {
+    if (fold.current?.folding) {
+      // Again before it is done: the paper turns round, back to the very place it left.
+      const back = leftAt.current;
+      leftAt.current = { page: currentPage, top: scrollRef.current?.scrollTop ?? 0, opened };
+      fold.current.reverse();
+      setOpened(back.opened);
+      setOn(!on);
+      if (on)
+        landOn(back.page, 0, true, () => {
+          holdAt(back.page, back.top);
+          fold.current?.landed();
+        });
+      else {
+        holdStill();
+        enterAt.current = back.page;
+        turningTo.current = back;
+      }
+      return;
+    }
+    startFrom(plan ?? planOf(new Set()));
     if (on) {
       // Out: the whole document again, at the page moved to, or where the reader came from.
       setOn(false);
       const unmoved = isHome(currentPage);
-      landOn(unmoved ? cameFrom.current : currentPage, 0, unmoved);
+      landOn(unmoved ? cameFrom.current : currentPage, 0, unmoved, () => settleRef.current());
     } else {
       enterAt.current = cameFrom.current = currentPage;
       holdStill();
       setOn(true);
     }
     setOpened(new Set());
-  }, [on, currentPage, holdStill, isHome, landOn, setOn, setOpened]);
+  };
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
   /** Lands on `enterAt`; PdfCollapsed calls it once the strips have their real sizes. */
   const land = useCallback(() => {
     const target = enterAt.current;
     const root = scrollRef.current;
     if (target == null || !root) return;
     enterAt.current = null;
+    const back = turningTo.current;
+    if (back) {
+      turningTo.current = null;
+      root.scrollTop = back.top;
+      landOnStrip(back.page);
+      fold.current?.landed();
+      return;
+    }
     const sections = Array.from(root.querySelectorAll<HTMLElement>('[data-collapse-page]'));
     const el = sections.find((s) => Number(s.dataset.collapsePage) >= target) ?? sections[sections.length - 1];
     if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 12;
@@ -92,10 +156,25 @@ export function usePdfCollapse(deps: {
     landOnStrip(el ? Number(el.dataset.collapsePage) : target);
   }, [scrollRef, landOnStrip]);
 
-  const readFrom = (page: number) => {
+  /** `atOnce`: Find is going on to a match, so nothing folds. */
+  const readFrom = (page: number, atOnce = false) => {
+    if (atOnce) fold.current?.finish();
+    else startFrom(plan);
     setOn(false);
     setOpened(new Set());
-    landOn(page);
+    landOn(page, 0, false, () => settleRef.current());
+  };
+  const openFold = (s: Pick<CollapseSegment, 'from' | 'to'>) => {
+    startFrom(plan);
+    state.openFold(s);
+  };
+  const setFilter = (f: ReaderCollapseFilter) => {
+    startFrom(null);
+    state.setFilter(f);
+  };
+  const setContext = (n: number) => {
+    startFrom(null);
+    state.setContext(n);
   };
 
   // C opens and shuts it; never while typing, in a dialog, or with a modifier.
@@ -105,13 +184,13 @@ export function usePdfCollapse(deps: {
       if (isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return;
       if (e.key.toLowerCase() !== COLLAPSE_HOTKEY.toLowerCase()) return;
       e.preventDefault();
-      toggle();
+      toggleRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle]);
+  }, []);
 
-  return { ...state, toggle, readFrom, land, pagesFor, plan, pageCount };
+  return { ...state, setFilter, setContext, openFold, toggle, readFrom, land, settle: settleRef, pagesFor, plan, pageCount };
 }
 
 export type PdfCollapse = ReturnType<typeof usePdfCollapse>;
@@ -155,10 +234,12 @@ export const PdfCollapsed: React.FC<{
   const pages = useMemo(() => (plan ? [...plan.bands.keys()] : []), [plan]);
   const { sizes, ready: sized } = usePageSizes(pdf, scale, pages);
   // Strips are measured before landing: placeholders above the target would push it away after.
-  const { land } = collapse;
+  const { land, settle } = collapse;
   useLayoutEffect(() => {
-    if (sized) land();
-  }, [sized, land]);
+    if (!sized) return;
+    land();
+    settle.current();
+  }, [sized, land, settle, plan]);
   if (!plan) return null;
 
   const band = (page: number, b: Band, i: number) => {
@@ -174,7 +255,7 @@ export const PdfCollapsed: React.FC<{
   const section = (page: number) => {
     const bands = plan.bands.get(page) ?? [];
     return (
-      <section key={page} data-collapse-page={page} className="collapse-run flex flex-col items-center gap-1.5" aria-label={`Page ${page}`}>
+      <section key={page} data-collapse-page={page} className="flex flex-col items-center gap-1.5" aria-label={`Page ${page}`}>
         <div className="on-room flex items-center gap-3 self-stretch max-w-full mx-auto" style={{ width: sizes.get(page)?.w }}>
           <span className="caps caps-sm text-gold">Page {page}</span>
           <button type="button" onClick={() => collapse.readFrom(page)} className="collapse-fold-read ml-auto" title="Show the whole document, at this page">

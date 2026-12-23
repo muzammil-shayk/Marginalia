@@ -96,7 +96,10 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     paragraphCount: doc.paragraphs.length,
     marks: annotations.marks,
     findHits,
-    topInset: () => refs.controlBarRef.current?.getBoundingClientRect().bottom ?? 0
+    topInset: () => refs.controlBarRef.current?.getBoundingClientRect().bottom ?? 0,
+    textRef: refs.textRef,
+    spread: () => refs.spreadHandle.current?.snapshot() ?? null,
+    reduced: Boolean(reduceMotion)
   });
 
   const { paragraphs, content, loadFailed, setLoadAttempt, displayTitle, verbatim, stylesByPara } = doc;
@@ -185,14 +188,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
           summary={`Showing ${collapse.shown} of ${plural(collapse.total, 'paragraph')}`}
           countFor={(f) => collapse.keepFor(f).size}
           contextText={(n) => (n === 0 ? 'only the marked paragraphs' : `and ${plural(n, 'paragraph')} either side`)}
-          onFilter={(f) => {
-            collapse.remember();
-            collapse.setFilter(f);
-          }}
-          onContext={(n) => {
-            collapse.remember();
-            collapse.setContext(n);
-          }}
+          onFilter={collapse.setFilter}
+          onContext={collapse.setContext}
           onExit={collapse.toggle}
           themes={settings.activeThemes}
           terminologyColor={settings.terminologyColor}
@@ -200,7 +197,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
         />,
         ...collapse.segments.map((s) =>
           s.kind === 'show' ? (
-            <div key={`show-${s.from}`} className="collapse-run space-y-6">
+            <div key={`show-${s.from}`} className="space-y-6">
               {paragraphNodes.slice(s.from, s.to + 1)}
             </div>
           ) : (
@@ -221,7 +218,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({
     <div className={`min-h-screen flex flex-col transition-colors duration-300 ease-out bg-[var(--reading-ground)] ${isDark ? 'text-stone-100' : 'text-ink'}`}>
       <ReaderControlBar settings={settings} onNavigate={onNavigate} isDark={isDark} focusMode={focusMode} onToggleFocus={onToggleFocus} annotations={annotations} doc={doc} themes={themes} panels={panels} poetryView={poetryView} selection={selection} refs={refs} markViews={markViews} marking={marking} layout={layout} extras={extras} collapse={collapse} />
 
-      <ReaderBody focusMode={focusMode} settings={settings} isDark={isDark} reduceMotion={reduceMotion} annotations={annotations} page={{ titleBlock, paragraphNodes: pageNodes }} doc={doc} poetryView={poetryView} panels={panels} selection={selection} refs={refs} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
+      <ReaderBody focusMode={focusMode} settings={settings} isDark={isDark} reduceMotion={reduceMotion} annotations={annotations} page={{ titleBlock, paragraphNodes: pageNodes, folded: collapse.segments }} doc={doc} poetryView={poetryView} panels={panels} selection={selection} refs={refs} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
 
       <ReaderPopovers settings={settings} isDark={isDark} annotations={annotations} popoverTopInset={popoverTopInset} selectionInView={selectionInView} themes={themes} panels={panels} selection={selection} markViews={markViews} marking={marking} markUi={markUi} layout={layout} extras={extras} />
 
