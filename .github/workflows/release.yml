@@ -106,9 +106,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # By name, so the files land in incoming/ itself whatever other artifacts there are.
       - name: Collect the Windows files
         uses: actions/download-artifact@v8
         with:
+          name: marginalia-windows-latest
           path: incoming
 
       - name: Complete the draft, check it, publish it
@@ -125,7 +127,7 @@ jobs:
             fail "No draft release $TAG, so the Mac files are missing. Run scripts/mac-release.sh upload, then re-run this job."
           [ "$DRAFT" = true ] || fail "Release $TAG is already live; not touching it."
 
-          gh release upload "$TAG" incoming/*/* --clobber
+          gh release upload "$TAG" incoming/* --clobber
 
           NAMES="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           MISSING=""
