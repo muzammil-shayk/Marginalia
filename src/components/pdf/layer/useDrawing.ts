@@ -3,7 +3,7 @@
  * lines, brackets, area highlight, mask, note, text box) (moved verbatim from AnnotationLayer).
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { createAreaHighlight } from '../../../utils/areaMark';
 import {
   Annotation,
@@ -53,6 +53,9 @@ export interface UseDrawingDeps {
 
 export function useDrawing(deps: UseDrawingDeps) {
   const { activeColor, activeThemeIds, draftEnd, draftStart, drawingRef, onCreate, onEdit, pageBox, pageNumber, setDraftEnd, setDraftStart, setDraftStroke, tool, toolBracketSide, toolNoteStyle, toolStrokeStyle, toolTextAlign, toolTextBold, toolTextFont, toolTextItalic, toolTextSize, toolWeight } = deps;
+
+  /** Where the drag has got to. The last move and the release can come before React has drawn `draftEnd`: a quick arrow was lost, or cut short. */
+  const endRef = useRef<FractionPoint | null>(null);
 
   const base = (kind: Annotation['kind']) => ({
     id: newAnnotationId(),
@@ -105,6 +108,7 @@ export function useDrawing(deps: UseDrawingDeps) {
       if (tool === 'ink' || tool === 'inkArrow' || tool === 'maskPen') setDraftStroke([point]);
       else {
         setDraftStart(point);
+        endRef.current = point;
         setDraftEnd(point);
       }
     }
@@ -129,11 +133,11 @@ export function useDrawing(deps: UseDrawingDeps) {
       // Shift constrains the shape: a true square or circle, or a line snapped to the nearest
       // 45 degrees. Applied live on every move, so releasing and re-pressing Shift mid-drag shows
       // the difference immediately rather than only deciding it at the end.
-      setDraftEnd(
+      endRef.current =
         e.shiftKey && draftStart
           ? constrainToShape(draftStart, point, box.width, box.height, LINE_KINDS.includes(tool as never) ? 'line' : 'box')
-          : point
-      );
+          : point;
+      setDraftEnd(endRef.current);
     }
   };
 
@@ -199,21 +203,22 @@ export function useDrawing(deps: UseDrawingDeps) {
       return;
     }
 
-    if (draftStart && draftEnd) {
-      const dragged = Math.hypot(draftEnd.x - draftStart.x, draftEnd.y - draftStart.y) > 0.01;
+    const end = endRef.current;
+    if (draftStart && end) {
+      const dragged = Math.hypot(end.x - draftStart.x, end.y - draftStart.y) > 0.01;
       if (dragged) {
         if (LINE_KINDS.includes(tool as never)) {
           onCreate({
             ...base(tool as Annotation['kind']),
             from: draftStart,
-            to: draftEnd,
+            to: end,
             weight: toolWeight ?? DEFAULT_WEIGHT,
             strokeStyle: toolStrokeStyle
           });
         } else if (tool === 'bracket') {
           onCreate({
             ...base('bracket'),
-            box: bracketBoxFrom(draftStart, draftEnd),
+            box: bracketBoxFrom(draftStart, end),
             bracketSide: toolBracketSide ?? 'left',
             weight: toolWeight ?? DEFAULT_WEIGHT,
             strokeStyle: toolStrokeStyle
@@ -221,7 +226,7 @@ export function useDrawing(deps: UseDrawingDeps) {
         } else {
           const created: Annotation = {
             ...base(tool as Annotation['kind']),
-            box: boxFromPoints(draftStart, draftEnd),
+            box: boxFromPoints(draftStart, end),
             weight: toolWeight ?? DEFAULT_WEIGHT,
             strokeStyle: tool === 'text' ? undefined : toolStrokeStyle,
             ...(tool === 'text'
