@@ -40,6 +40,12 @@ export const CHANGELOG_RELEASES: ReleaseNote[] = [
       },
       {
         category: 'fix',
+        title: 'The marking menu always opens',
+        description:
+          'In a text document, the menu could stay away when you selected words just as the document finished loading. It now opens every time.'
+      },
+      {
+        category: 'fix',
         title: 'Intel Mac download',
         description: 'The version for Intel Macs now includes a picture library it was missing.'
       }

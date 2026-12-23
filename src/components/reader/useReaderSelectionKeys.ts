@@ -3,7 +3,7 @@
  * reader's keyboard shortcuts (moved verbatim from ReaderScreen).
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { UserSettings } from '../../types';
 import {
   rangesFromSelectionParts,
@@ -42,9 +42,15 @@ export function useReaderSelectionKeys(deps: UseReaderSelectionKeysDeps) {
    * passage. A mouse or pen release reads it at once, and an armed tool marks it; after touch
    * (long-press, selection handles: no mouseup, often no pointerup) or keyboard selection it is
    * read once the selection settles, and an armed tool waits for a tap. See `selectionTrigger`.
+   *
+   * Listening once, through a ref: these change as the marks and settings load, and listening anew
+   * then dropped a selection released at that moment, so its menu never opened.
    */
+  const latest = useRef({ tool, applyMark, dropSelection });
+  latest.current = { tool, applyMark, dropSelection };
   useEffect(() => {
     const sync = (applyArmedTool: boolean) => {
+      const { tool, applyMark, dropSelection } = latest.current;
       // Typing a new theme's name in the selection menu moves the browser's selection; the passage stays.
       if ((document.activeElement as HTMLElement | null)?.closest('[data-keep-selection]')) return;
       const sel = window.getSelection();
@@ -109,7 +115,7 @@ export function useReaderSelectionKeys(deps: UseReaderSelectionKeysDeps) {
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('selectionchange', onSelectionChange);
     };
-  }, [tool, applyMark, dropSelection]);
+  }, []);
 
   /**
    * Keyboard shortcuts, the PDF workspace's (`workspaceKeys.ts`): Escape, undo/redo, Delete,

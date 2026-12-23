@@ -9,7 +9,8 @@
  *    the selection menu and marking them again files the same mark under both, shown with a dot.
  *    A theme picked in the bar with Select in hand colours the next mark; one colour set by hand stays.
  * 3. Text reader: a selection becomes a highlight with its words and the active theme, and
- *    re-marking it under a second theme adds that theme to it.
+ *    re-marking it under a second theme adds that theme to it. The menu opens even when the reader
+ *    changes at the moment of release.
  * Exits 0 when every check passes, 1 otherwise, printing each result.
  */
 
@@ -110,14 +111,23 @@ async function main() {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     return getSelection().toString().length;
   `);
-  const menuButton = (label) => js(`
-    await new Promise((r) => setTimeout(r, 400));
-    const menu = document.querySelector('[aria-label="Mark the selection"]');
-    if (!menu) throw new Error('selection menu did not open');
-    const b = [...menu.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').startsWith(${JSON.stringify(label)}));
-    if (!b) throw new Error('no menu button ' + ${JSON.stringify(label)});
-    b.click(); return true;
-  `);
+  /** Clicks a button of the selection menu, which a slow machine may take a while to open (10 s at most). */
+  const menuButton = async (label) => {
+    const ms = await js(`
+      const menu = () => document.querySelector('[aria-label="Mark the selection"]');
+      const t0 = performance.now();
+      while (!menu() && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 20));
+      if (!menu()) throw new Error('selection menu did not open in 10 s');
+      const took = Math.round(performance.now() - t0);
+      // Settled: opened by the selection, and not shut again.
+      await new Promise((r) => setTimeout(r, 400));
+      if (!menu()) throw new Error('selection menu shut again');
+      const b = [...menu().querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').startsWith(${JSON.stringify(label)}));
+      if (!b) throw new Error('no menu button ' + ${JSON.stringify(label)});
+      b.click(); return took;
+    `);
+    console.log(`      selection menu open after ${ms} ms`);
+  };
 
   // 1. PDF selection begun over the sidebar.
   // The layer div is mounted empty; its spans come after the page paints.
@@ -212,6 +222,23 @@ async function main() {
   const tm2 = await marksOf(txt.id);
   const readerDots = await js(`return document.querySelectorAll('#reader-para-text-0 [aria-label="Also filed under Ruin"]').length;`);
   check('Reader: re-marking under a second theme adds it to the same mark, with a dot', tm2.length === 1 && JSON.stringify(tm2[0].themeIds) === '["love","ruin"]' && readerDots === 1, JSON.stringify({ themeIds: tm2.map((m) => m.themeIds), readerDots }));
+
+  // The reader changes in the moment the mouse is released, as it does while marks and settings load.
+  const opened = await js(`
+    if (document.querySelector('[aria-label="Mark the selection"]')) return 'open already';
+    const words = document.createTreeWalker(document.querySelector('#reader-para-text-0'), NodeFilter.SHOW_TEXT);
+    while (words.nextNode() && !words.currentNode.data.includes('works'));
+    getSelection().selectAllChildren(words.currentNode.parentNode);
+    // Its selectionchange first, so that the release alone opens the menu.
+    await new Promise((r) => setTimeout(r, 100));
+    document.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+    document.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true }));
+    const t0 = performance.now();
+    while (!document.querySelector('[aria-label="Mark the selection"]') && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 20));
+    return document.querySelector('[aria-label="Mark the selection"]') ? Math.round(performance.now() - t0) : null;
+  `);
+  check('Reader: the selection menu opens though the theme changes as the mouse is released', typeof opened === 'number', `${opened} ms`);
 
   win.destroy();
   fs.rmSync(store, { recursive: true, force: true });

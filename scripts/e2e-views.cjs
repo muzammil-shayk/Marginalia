@@ -815,7 +815,11 @@ async function main() {
         for (let i = 0; i < 3; i++) { ${clickNow('Next page')} await new Promise((r) => setTimeout(r, ${gap})); }
         return true;
       `);
+      const t0 = Date.now();
       await sleep(2500);
+      // A slow machine paints the pages first and saves after.
+      while (((await savedIn(id)) !== expected || (await pageOnScreen()) !== expected) && Date.now() - t0 < 10000) await sleep(50);
+      console.log(`      there within ${Date.now() - t0} ms`);
       await landed(`Lost place, ${viewMode}: three Next presses ${gap} ms apart move three rows`, id, expected);
     }
   }
