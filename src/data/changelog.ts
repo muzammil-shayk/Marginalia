@@ -22,9 +22,29 @@ export interface ReleaseNote {
   highlights: ChangelogItem[];
 }
 
-export const CURRENT_APP_VERSION = '3.0.3';
+export const CURRENT_APP_VERSION = '3.0.4';
 
 export const CHANGELOG_RELEASES: ReleaseNote[] = [
+  {
+    version: '3.0.4',
+    title: 'Quick Strokes Stay',
+    date: 'December 2026',
+    summary:
+      'A small update. In a PDF, a shape or text box drawn very quickly is now kept, and ends where you let go.',
+    highlights: [
+      {
+        category: 'fix',
+        title: 'Quick drawing is no longer lost',
+        description:
+          'In a PDF, an arrow, line, rectangle, ellipse, bracket or text box drawn very quickly on a busy computer could vanish or stop short of where you let go. It is now kept and ends where you let go, on Windows and on a Mac.'
+      },
+      {
+        category: 'fix',
+        title: 'Intel Mac download',
+        description: 'The version for Intel Macs now includes a picture library it was missing.'
+      }
+    ]
+  },
   {
     version: '3.0.3',
     title: 'Move Around, Then Turn',
