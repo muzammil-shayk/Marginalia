@@ -224,174 +224,176 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <main className="screen" tabIndex={-1}>
-      <header className="app-drag page-head">
-        <h1 className="title-hand">Settings</h1>
-      </header>
+      <div className="page-col set-page">
+        <header className="app-drag page-head">
+          <h1 className="title-hand">Settings</h1>
+        </header>
 
-      <div className="form-col">
-        <SettingsReading onUpdateSettings={onUpdateSettings} settings={settings} />
-        <SettingsSound />
+        <div>
+          <SettingsReading onUpdateSettings={onUpdateSettings} settings={settings} />
+          <SettingsSound />
 
-        {/* THEMES: list, create, rename, recolour, delete (ThemeManager). */}
-        <ThemeManager store={themeStore} isDark={isDark}>
-          <TerminologyRow settings={settings} onUpdateSettings={onUpdateSettings} />
-        </ThemeManager>
+          {/* THEMES: list, create, rename, recolour, delete (ThemeManager). */}
+          <ThemeManager store={themeStore} isDark={isDark}>
+            <TerminologyRow settings={settings} onUpdateSettings={onUpdateSettings} />
+          </ThemeManager>
 
-        <CustomColors MAX_CUSTOM_COLORS={MAX_CUSTOM_COLORS} handleAddCustomColor={handleAddCustomColor} handleRemoveCustomColor={handleRemoveCustomColor} handleUpdateCustomColor={handleUpdateCustomColor} settings={settings} />
+          <CustomColors MAX_CUSTOM_COLORS={MAX_CUSTOM_COLORS} handleAddCustomColor={handleAddCustomColor} handleRemoveCustomColor={handleRemoveCustomColor} handleUpdateCustomColor={handleUpdateCustomColor} settings={settings} />
 
-        {/* STORAGE — where documents actually live on disk. */}
-        <section id="settings-storage-section" aria-labelledby="storage-heading" className="set-section">
-          <h2 id="storage-heading" className="title-hand">
-            Storage
-          </h2>
-          <p className="set-note">
-            Documents folder. Documents, their original files and your marks are kept here. Reading, annotating and tagging never
-            leave this computer.
-            {storage && storage.retentionDays > 0 && <> Documents are deleted automatically after {storage.retentionDays} days.</>}
-          </p>
-          <p className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 break-all select-text" title={storage?.location}>
-            {storage?.location || 'Locating…'}
-          </p>
-          {libraryStats && (
-            <p className="set-note mt-1.5 tabular-nums">
-              {plural(libraryStats.count, 'document')} · {formatBytes(libraryStats.bytes)} of original files
+          {/* STORAGE — where documents actually live on disk. */}
+          <section id="settings-storage-section" aria-labelledby="storage-heading" className="set-section">
+            <h2 id="storage-heading" className="title-hand">
+              Storage
+            </h2>
+            <p className="set-note">
+              Documents folder. Documents, their original files and your marks are kept here. Reading, annotating and tagging never
+              leave this computer.
+              {storage && storage.retentionDays > 0 && <> Documents are deleted automatically after {storage.retentionDays} days.</>}
             </p>
-          )}
-
-          {storageNotice && (
-            <p className="mt-2 flex items-start gap-1.5">
-              {storageNotice.warn ? <Info className="w-4 h-4 shrink-0 mt-0.5" /> : <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-              <span className="min-w-0 [overflow-wrap:anywhere]">{storageNotice.text}</span>
+            <p className="mt-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 break-all select-text" title={storage?.location}>
+              {storage?.location || 'Locating…'}
             </p>
-          )}
-          {/* Outside #app-container, which is inert while the folder changes, so it is still announced. */}
-          {typeof document !== 'undefined' &&
-            createPortal(
-              <div role="status" className="sr-only">
-                {storageNotice?.text}
-              </div>,
-              document.body
+            {libraryStats && (
+              <p className="set-note mt-1.5 tabular-nums">
+                {plural(libraryStats.count, 'document')} · {formatBytes(libraryStats.bytes)} of original files
+              </p>
             )}
 
-          {bridge ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2 pt-3">
-                <button type="button" onClick={() => void handleChangeFolder()} disabled={isChangingFolder} className="btn">
-                  {isChangingFolder ? <Loader2 className="animate-spin" /> : <FolderOpen />}
-                  Change Folder…
-                </button>
-                <button type="button" onClick={() => void bridge.revealStorageDir()} className="btn">
-                  Show in {appInfo?.platform === 'darwin' ? 'Finder' : 'File Explorer'}
-                </button>
-              </div>
-              {/* The way home: always said, and one press when the library is elsewhere. */}
-              {appInfo && storage && (
-                <div className="set-row mt-2">
-                  <div>
-                    <h3>Default folder</h3>
-                    {storage.location === appInfo.defaultStorageDir ? (
-                      <small>Your documents are in the default folder.</small>
-                    ) : (
-                      <>
-                        <small className="[overflow-wrap:anywhere]">{appInfo.defaultStorageDir}</small>
-                        <small>Your documents move back with you.</small>
-                      </>
+            {storageNotice && (
+              <p className="mt-2 flex items-start gap-1.5">
+                {storageNotice.warn ? <Info className="w-4 h-4 shrink-0 mt-0.5" /> : <Check className="w-4 h-4 shrink-0 mt-0.5" />}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{storageNotice.text}</span>
+              </p>
+            )}
+            {/* Outside #app-container, which is inert while the folder changes, so it is still announced. */}
+            {typeof document !== 'undefined' &&
+              createPortal(
+                <div role="status" className="sr-only">
+                  {storageNotice?.text}
+                </div>,
+                document.body
+              )}
+
+            {bridge ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2 pt-3">
+                  <button type="button" onClick={() => void handleChangeFolder()} disabled={isChangingFolder} className="btn">
+                    {isChangingFolder ? <Loader2 className="animate-spin" /> : <FolderOpen />}
+                    Change Folder…
+                  </button>
+                  <button type="button" onClick={() => void bridge.revealStorageDir()} className="btn">
+                    Show in {appInfo?.platform === 'darwin' ? 'Finder' : 'File Explorer'}
+                  </button>
+                </div>
+                {/* The way home: always said, and one press when the library is elsewhere. */}
+                {appInfo && storage && (
+                  <div className="set-row mt-2">
+                    <div>
+                      <h3>Default folder</h3>
+                      {storage.location === appInfo.defaultStorageDir ? (
+                        <small>Your documents are in the default folder.</small>
+                      ) : (
+                        <>
+                          <small className="[overflow-wrap:anywhere]">{appInfo.defaultStorageDir}</small>
+                          <small>Your documents move back with you.</small>
+                        </>
+                      )}
+                    </div>
+                    {storage.location !== appInfo.defaultStorageDir && (
+                      <button type="button" onClick={() => void handleResetFolder()} disabled={isChangingFolder} className="btn">
+                        <RotateCcw />
+                        Move Back to Default
+                      </button>
                     )}
                   </div>
-                  {storage.location !== appInfo.defaultStorageDir && (
-                    <button type="button" onClick={() => void handleResetFolder()} disabled={isChangingFolder} className="btn">
-                      <RotateCcw />
-                      Move Back to Default
+                )}
+                <p className="set-note mt-2">
+                  When you change folder, “Use That Folder As It Is” opens whatever library is already in it (none, if it is empty) and
+                  moves nothing.
+                </p>
+              </>
+            ) : (
+              <p className="set-note pt-2">Choosing a folder needs the installed app. Set MARGINALIA_STORE_DIR to change it here.</p>
+            )}
+          </section>
+
+          {/* AI FEATURES — optional and off by default; the key is asked for only once they are on. */}
+          <section id="settings-ai-section" aria-labelledby="ai-heading" className="set-section">
+            <h2 id="ai-heading" className="title-hand">
+              AI features (optional)
+            </h2>
+            <div className="set-row">
+              <div>
+                <h3>AI features</h3>
+                <small>Off by default. Marginalia works fully without them, and nothing is sent anywhere.</small>
+              </div>
+              <button type="button" role="switch" aria-checked={aiOn} aria-label="AI features" disabled={aiSaving} onClick={() => void toggleAi()} className="switch" />
+            </div>
+
+            {aiOn && (
+              <div className="space-y-3 pt-2">
+                <p className="set-note max-w-prose">
+                  AI features need a Google Gemini key. It is stored on this computer, beside your library, and is sent to Google only
+                  when you press an AI button. Create a free one at <span className="text-[var(--text)] select-text">aistudio.google.com/apikey</span>.
+                </p>
+                <p className="set-note">
+                  {geminiConfig === null
+                    ? 'Checking…'
+                    : geminiConfig.configured
+                      ? geminiConfig.source === 'environment'
+                        ? 'A key is set in this device’s environment.'
+                        : 'A key is saved on this computer.'
+                      : 'No key set.'}
+                </p>
+                <label className="block space-y-1">
+                  <span>{geminiConfig?.configured ? 'Replace the key' : 'API key'}</span>
+                  <input
+                    type="password"
+                    value={geminiKeyDraft}
+                    onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                    placeholder={geminiConfig?.configured ? '••••••••••••••••' : 'Paste your Gemini API key'}
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="field"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span>
+                    Model <span className="text-[var(--muted)]">(leave as it is unless a model is retired)</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={geminiModelDraft}
+                    onChange={(e) => setGeminiModelDraft(e.target.value)}
+                    placeholder={geminiConfig?.model ?? 'gemini-flash-latest'}
+                    spellCheck={false}
+                    className="field"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void persistGeminiConfig()}
+                    disabled={geminiSaving || (!geminiKeyDraft.trim() && !geminiModelDraft.trim())}
+                    className="btn primary"
+                  >
+                    {geminiSaving ? 'Saving…' : 'Save'}
+                  </button>
+                  {geminiConfig?.source === 'settings' && (
+                    <button type="button" onClick={() => void persistGeminiConfig({ clear: true })} disabled={geminiSaving} className="btn">
+                      Remove key
                     </button>
                   )}
+                  <span role="status" className="set-note">
+                    {geminiSaved ? 'Saved' : ''}
+                  </span>
                 </div>
-              )}
-              <p className="set-note mt-2">
-                When you change folder, “Use That Folder As It Is” opens whatever library is already in it (none, if it is empty) and
-                moves nothing.
-              </p>
-            </>
-          ) : (
-            <p className="set-note pt-2">Choosing a folder needs the installed app. Set MARGINALIA_STORE_DIR to change it here.</p>
-          )}
-        </section>
-
-        {/* AI FEATURES — optional and off by default; the key is asked for only once they are on. */}
-        <section id="settings-ai-section" aria-labelledby="ai-heading" className="set-section">
-          <h2 id="ai-heading" className="title-hand">
-            AI features (optional)
-          </h2>
-          <div className="set-row">
-            <div>
-              <h3>AI features</h3>
-              <small>Off by default. Marginalia works fully without them, and nothing is sent anywhere.</small>
-            </div>
-            <button type="button" role="switch" aria-checked={aiOn} aria-label="AI features" disabled={aiSaving} onClick={() => void toggleAi()} className="switch" />
-          </div>
-
-          {aiOn && (
-            <div className="space-y-3 pt-2">
-              <p className="set-note max-w-prose">
-                AI features need a Google Gemini key. It is stored on this computer, beside your library, and is sent to Google only
-                when you press an AI button. Create a free one at <span className="text-[var(--text)] select-text">aistudio.google.com/apikey</span>.
-              </p>
-              <p className="set-note">
-                {geminiConfig === null
-                  ? 'Checking…'
-                  : geminiConfig.configured
-                    ? geminiConfig.source === 'environment'
-                      ? 'A key is set in this device’s environment.'
-                      : 'A key is saved on this computer.'
-                    : 'No key set.'}
-              </p>
-              <label className="block space-y-1">
-                <span>{geminiConfig?.configured ? 'Replace the key' : 'API key'}</span>
-                <input
-                  type="password"
-                  value={geminiKeyDraft}
-                  onChange={(e) => setGeminiKeyDraft(e.target.value)}
-                  placeholder={geminiConfig?.configured ? '••••••••••••••••' : 'Paste your Gemini API key'}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="field"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span>
-                  Model <span className="text-[var(--muted)]">(leave as it is unless a model is retired)</span>
-                </span>
-                <input
-                  type="text"
-                  value={geminiModelDraft}
-                  onChange={(e) => setGeminiModelDraft(e.target.value)}
-                  placeholder={geminiConfig?.model ?? 'gemini-flash-latest'}
-                  spellCheck={false}
-                  className="field"
-                />
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void persistGeminiConfig()}
-                  disabled={geminiSaving || (!geminiKeyDraft.trim() && !geminiModelDraft.trim())}
-                  className="btn primary"
-                >
-                  {geminiSaving ? 'Saving…' : 'Save'}
-                </button>
-                {geminiConfig?.source === 'settings' && (
-                  <button type="button" onClick={() => void persistGeminiConfig({ clear: true })} disabled={geminiSaving} className="btn">
-                    Remove key
-                  </button>
-                )}
-                <span role="status" className="set-note">
-                  {geminiSaved ? 'Saved' : ''}
-                </span>
               </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
 
-        <SettingsAbout appInfo={appInfo} autoUpdateEnabled={autoUpdateEnabled} bridge={bridge} expandedLegalDoc={expandedLegalDoc} handleCheckForUpdates={handleCheckForUpdates} handleToggleAutoUpdate={handleToggleAutoUpdate} onOpenChangelog={onOpenChangelog} onShowTutorial={onShowTutorial} setExpandedLegalDoc={setExpandedLegalDoc} updateStatus={updateStatus} />
+          <SettingsAbout appInfo={appInfo} autoUpdateEnabled={autoUpdateEnabled} bridge={bridge} expandedLegalDoc={expandedLegalDoc} handleCheckForUpdates={handleCheckForUpdates} handleToggleAutoUpdate={handleToggleAutoUpdate} onOpenChangelog={onOpenChangelog} onShowTutorial={onShowTutorial} setExpandedLegalDoc={setExpandedLegalDoc} updateStatus={updateStatus} />
+        </div>
       </div>
     </main>
   );

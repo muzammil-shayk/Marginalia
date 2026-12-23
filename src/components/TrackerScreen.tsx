@@ -65,60 +65,62 @@ export const TrackerScreen: React.FC<TrackerScreenProps> = ({ library, settings,
 
   return (
     <main className="screen" tabIndex={-1}>
-      <header className="app-drag page-head">
-        <h1 className="title-hand">My Margins Tracker</h1>
-        <button type="button" className="btn" title="Follow an image or idea across every document" onClick={onOpenMotifTracer}>
-          <MotifPath />
-          Trace a motif
-        </button>
-      </header>
-
-      {status === 'error' ? (
-        <div className="none" role="alert">
-          <p>Your library could not be read. Your documents are still on this computer.</p>
-          <button type="button" className="btn" onClick={() => void library.refresh()}>
-            Try again
+      <div className="page-col">
+        <header className="app-drag page-head">
+          <h1 className="title-hand">My Margins Tracker</h1>
+          <button type="button" className="btn" title="Follow an image or idea across every document" onClick={onOpenMotifTracer}>
+            <MotifPath />
+            Trace a motif
           </button>
-        </div>
-      ) : (
-        <div className="tracker">
-          <nav className="tracker-list" aria-label="Themes">
-            {themes.map((t, i) => pick(t.id, t.name, <ThemeFlag color={t.color} cut={i} />))}
-            <hr />
-            {pick(null, 'Terminologies', <ThemeFlag color={settings.terminologyColor} cut="term" />)}
-            <button type="button" className="btn small mt-3 ml-2.5" onClick={goToThemeSettings}>
-              Edit themes
-            </button>
-          </nav>
+        </header>
 
-          <section aria-labelledby="tracker-theme">
-            <h2 id="tracker-theme" className="title-hand">
-              {chosen === null ? 'Terminologies' : theme.name}
-            </h2>
-            <p className="sec-count">
-              {marks > 0
-                ? `${plural(marks, 'mark')} in ${plural(books.length, 'book')}`
-                : status === 'loading'
-                  ? ''
-                  : chosen === null
-                    ? 'No terms yet. Select a word in any book and tag it as Terminology.'
-                    : 'No marks under this theme yet.'}
-            </p>
-            {books.map((d, i) => (
-              <BookMarks
-                key={`${chosen}:${d.id}`}
-                doc={d}
-                themeId={chosen}
-                count={marksIn(d, chosen)}
-                startOpen={i < OPEN_BOOKS}
-                onStep={() => onOpenDocument(d, focus)}
-                // Not both: stepping through a theme goes to its first mark on opening, and would win over the place.
-                onOpenMark={(place) => (place ? onOpenDocument(d, undefined, { paragraphIndex: place - 1 }) : onOpenDocument(d, focus))}
-              />
-            ))}
-          </section>
-        </div>
-      )}
+        {status === 'error' ? (
+          <div className="none" role="alert">
+            <p>Your library could not be read. Your documents are still on this computer.</p>
+            <button type="button" className="btn" onClick={() => void library.refresh()}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <div className="tracker">
+            <nav className="tracker-list" aria-label="Themes">
+              {themes.map((t, i) => pick(t.id, t.name, <ThemeFlag color={t.color} cut={i} />))}
+              <hr />
+              {pick(null, 'Terminologies', <ThemeFlag color={settings.terminologyColor} cut="term" />)}
+              <button type="button" className="btn small mt-3 ml-2.5" onClick={goToThemeSettings}>
+                Edit themes
+              </button>
+            </nav>
+
+            <section aria-labelledby="tracker-theme">
+              <h2 id="tracker-theme" className="title-hand">
+                {chosen === null ? 'Terminologies' : theme.name}
+              </h2>
+              <p className="sec-count">
+                {marks > 0
+                  ? `${plural(marks, 'mark')} in ${plural(books.length, 'book')}`
+                  : status === 'loading'
+                    ? ''
+                    : chosen === null
+                      ? 'No terms yet. Select a word in any book and tag it as Terminology.'
+                      : 'No marks under this theme yet.'}
+              </p>
+              {books.map((d, i) => (
+                <BookMarks
+                  key={`${chosen}:${d.id}`}
+                  doc={d}
+                  themeId={chosen}
+                  count={marksIn(d, chosen)}
+                  startOpen={i < OPEN_BOOKS}
+                  onStep={() => onOpenDocument(d, focus)}
+                  // Not both: stepping through a theme goes to its first mark on opening, and would win over the place.
+                  onOpenMark={(place) => (place ? onOpenDocument(d, undefined, { paragraphIndex: place - 1 }) : onOpenDocument(d, focus))}
+                />
+              ))}
+            </section>
+          </div>
+        )}
+      </div>
     </main>
   );
 };
